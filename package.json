@@ -1,0 +1,8 @@
+{
+  "name": "aio-feedback-dashboard",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20.19.0" },
+  "scripts": { "dev": "vite --host 127.0.0.1 --port 4173 --strictPort", "build": "vite build" },
+  "devDependencies": { "vite": "^7.0.0" }
+}

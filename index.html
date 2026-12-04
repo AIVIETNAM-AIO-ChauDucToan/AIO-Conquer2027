@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f6f7f9"><title>AIO VIET NAM · Student Feedback Analyser</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand"><div class="brand-mark">A<span>•</span></div><div class="brand-copy"><b>AIO VIET NAM</b><small>Student Feedback Analyser</small></div><button class="menu-toggle" id="menu-toggle" type="button" aria-label="Mở menu" aria-expanded="false" aria-controls="sidebar-navigation">☰</button></div>
+      <div class="sidebar-navigation" id="sidebar-navigation">
+        <div class="profile"><span class="avatar">HL</span><div><b>Huyền Lê Diễm</b><small>Admin</small></div><span class="more">•••</span></div>
+        <small class="label">MENU</small>
+        <nav class="nav"><button class="active" data-page="Dashboard">▦　Dashboard</button><button data-page="Feedback chi tiết">▤　Feedback chi tiết</button><button data-page="Import / Phân tích nhanh">⇩　Import / Phân tích nhanh</button><button data-page="Xuất báo cáo">↧　Xuất báo cáo</button><button data-page="Quản lý">⚙　Quản lý</button></nav>
+        <div class="scope"><small class="label">PHẠM VI</small><p>Tất cả dữ liệu</p><label class="select scope-select"><select id="scope"><option>Tất cả</option><option>Chung</option><option>M01 · Python cơ bản</option><option>M02 · Toán cho AI</option><option>M03 · Machine Learning</option></select><span id="scope-label">Tất cả<br><small id="scope-count">3.245 feedback</small></span>⌄</label><div class="courses"><span>🟢　Chung <small>426</small></span><span>🔵　M01 · Python cơ bản <small>245</small></span><span>🟣　M02 · Toán cho AI <small>189</small></span><span>🟠　M03 · Machine Learning <small>312</small></span></div></div>
+        <div class="logout">⇥　Đăng xuất</div>
+      </div>
+    </aside>
+    <main>
+      <header class="topbar"><b>5 MÀN HÌNH CHÍNH</b><div class="steps"><button data-page="Đăng nhập">01　Đăng nhập</button><button data-page="Gửi feedback">02　Gửi feedback</button><button class="selected" data-page="Dashboard">03　Dashboard</button><button data-page="Feedback chi tiết">04　Feedback chi tiết</button><button data-page="Import / Phân tích nhanh">05　Import dữ liệu</button></div></header>
+      <div class="content">
+        <section class="heading"><div><h1 id="page-title">Dashboard</h1><p>Đang xem: <b id="scope-name">Tất cả</b> · <span id="total-count">3.245</span> feedback · cập nhật lúc <span id="clock">09:20</span></p></div><div class="actions"><button id="refresh" class="button">⟳　Làm mới</button><button id="export" class="button green-button">⇩　Xuất báo cáo</button></div></section>
+        <section class="filters"><b>▽　Bộ lọc</b><label class="select">Chủ đề: <strong id="topic-text">Tất cả</strong><select id="topic"><option>Tất cả</option><option>Giảng viên</option><option>Nội dung</option><option>Cơ sở</option><option>Khác</option></select>⌄</label><label class="select">Sentiment: <strong id="sentiment-text">Tất cả</strong><select id="sentiment"><option>Tất cả</option><option>Positive</option><option>Neutral</option><option>Negative</option></select>⌄</label><label class="select"><select id="period"><option>30 ngày gần nhất</option><option>7 ngày gần nhất</option><option>90 ngày gần nhất</option></select><span id="period-text">30 ngày gần nhất</span>⌄</label><label class="search">⌕ <input id="search" placeholder="Tìm từ khóa..."></label><button id="clear" class="clear">Xóa lọc</button></section><p class="filter-note" id="filter-note" aria-live="polite" hidden></p>
+        <div id="alternate-view" class="alternate-view" hidden></div>
+        <section class="dashboard-content">
+        <section class="kpis"><article class="kpi"><i class="stripe gray"></i><small>Tổng feedback</small><b id="kpi-total">3.245</b><span id="kpi-total-note">Feedback trong phạm vi</span></article><article class="kpi"><i class="stripe green"></i><small>Positive</small><b id="kpi-positive">58%</b><span id="kpi-positive-note">↑ <em>+4,2%</em>　1.882 feedback</span></article><article class="kpi"><i class="stripe red"></i><small>Negative</small><b id="kpi-negative">22%</b><span id="kpi-negative-note" class="red-text">↑ +1,8%　714 feedback</span></article><article class="kpi"><i class="stripe purple"></i><small>Phàn nàn nhiều nhất</small><b class="word" id="kpi-topic">Curriculum</b><span id="kpi-topic-note"><em>41%</em> là negative</span></article><article class="kpi"><i class="stripe teal"></i><small>Câu có tiếng Anh</small><b id="kpi-english">34%</b><span id="kpi-english-note">↑ <em>+2,1%</em>　1.103 feedback</span></article></section>
+        <section class="grid">
+          <article class="panel sentiment"><div class="panel-title"><div><h2>Phân bố sentiment</h2><small id="sentiment-subtitle">3.245 feedback đã phân tích</small></div><span>•••</span></div><div class="donut-row"><div class="donut" id="sentiment-donut"><div><b id="donut-total">3.245</b><small>Tổng</small></div></div><div class="legend"><div><i class="g"></i><span>Positive</span><b id="legend-positive">58%</b><small id="legend-positive-count">1.882</small></div><div><i class="n"></i><span>Neutral</span><b id="legend-neutral">20%</b><small id="legend-neutral-count">649</small></div><div><i class="r"></i><span>Negative</span><b id="legend-negative">22%</b><small id="legend-negative-count">714</small></div></div></div><p class="chart-note" id="sentiment-note" hidden></p></article>
+          <article class="panel topics"><div class="panel-title"><div><h2>Chủ đề × Sentiment</h2><small>Tỷ lệ sentiment theo từng chủ đề</small></div><div class="toggle" id="metric"><button class="on" data-mode="percent">%</button><button data-mode="count">Số lượng</button></div></div><div id="topic-bars" class="topic-bars"></div><div class="chart-legend"><span><i class="g"></i>Positive</span><span><i class="n"></i>Neutral</span><span><i class="r"></i>Negative</span></div><p class="chart-note" id="topic-note" hidden></p></article>
+          <article class="panel trend"><div class="panel-title"><div><h2>Xu hướng sentiment</h2><small>% Negative theo thời gian</small></div><div class="toggle" id="time"><button class="on" data-period="week">Tuần</button><button data-period="month">Tháng</button></div></div><div class="line-wrap" id="trend-chart"><div class="yaxis"><span>30%</span><span>20%</span><span>10%</span><span>0%</span></div><svg viewBox="0 0 500 180" preserveAspectRatio="none"><path class="gridline" d="M0 10H500M0 65H500M0 120H500M0 175H500"/><path class="area" id="area" d="M0 120 C38 92 55 138 98 130 S150 62 188 88 S238 142 280 118 S333 133 370 96 S435 48 500 67 L500 175 L0 175Z"/><path class="curve" id="curve" d="M0 120 C38 92 55 138 98 130 S150 62 188 88 S238 142 280 118 S333 133 370 96 S435 48 500 67"/><g class="points"><circle cx="0" cy="120" r="4"/><circle cx="98" cy="130" r="4"/><circle cx="188" cy="88" r="4"/><circle cx="280" cy="118" r="4"/><circle cx="370" cy="96" r="4"/><circle cx="500" cy="67" r="4"/></g></svg><div class="xaxis"><span>01/11</span><span>08/11</span><span>15/11</span><span>22/11</span><span>29/11</span></div></div><p class="chart-note" id="trend-note" hidden></p></article>
+          <article class="panel keywords"><div class="panel-title"><div><h2>Top từ khóa</h2><small>Xuất hiện nhiều trong feedback negative</small></div><button class="link" data-page="Feedback chi tiết">Xem chi tiết　›</button></div><div id="keyword-list"></div></article>
+        </section>
+        <article class="panel urgent"><div class="panel-title"><div><h2>ⓘ　Cần xử lý gấp</h2><small>Feedback có điểm sentiment thấp nhất</small></div><button class="link" data-page="Feedback chi tiết">Xem tất cả　→</button></div><div id="urgent-rows"><div class="urgent-row"><b>#A7F3</b><span class="tag">M01</span><span>slide khong ro rang, nhieu cho kho hieu, deadline lai quá gấp...</span><span class="topic-tag">Curriculum</span><b class="score">−4.2</b>›</div><div class="urgent-row"><b>#B2C8</b><span class="tag">M03</span><span>Bài tập project có hướng dẫn chưa rõ, thời gian nộp khá gấp</span><span class="topic-tag">Bài tập</span><b class="score">−3.9</b>›</div></div></article>
+        </section>
+        <footer>AIO VIET NAM　·　Student Feedback Analyser <span>Dashboard · 2026</span></footer>
+      </div>
+    </main>
+  </div>
+  <div id="toast" class="toast" role="status"></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
