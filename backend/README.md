@@ -8,11 +8,6 @@ The layout follows the [FastAPI guide for multi-file apps](https://fastapi.tiang
 
 # Setup
 
-With [uv](https://docs.astral.sh/uv/) installed, run these commands from `backend/`. Keep `ai/` next to `backend/` so uv can install it from `../ai`.
-
-```sh
-uv sync
-uv run fastapi dev
-```
+From the repository root, complete the [team setup](../README.md#setup) and run `just api`.
 
 Open [the API docs](http://127.0.0.1:8000/docs) or visit [`/health`](http://127.0.0.1:8000/health) to see `{"status":"ok"}`. No database is needed for this endpoint.

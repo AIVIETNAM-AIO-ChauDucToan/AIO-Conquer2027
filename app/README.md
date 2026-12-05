@@ -4,11 +4,10 @@
 
 ## Run
 
-From the repository root, install [uv](https://docs.astral.sh/uv/) and run:
+From the repository root, complete the [team setup](../README.md#setup) and run:
 
 ```sh
-uv sync --directory app
-uv run --directory app app --server.address 127.0.0.1 --server.port 4173
+just ui
 ```
 
-Then open <http://127.0.0.1:4173/>. The root `run-local.bat` does these steps for Windows.
+Then open <http://127.0.0.1:4173/>.
