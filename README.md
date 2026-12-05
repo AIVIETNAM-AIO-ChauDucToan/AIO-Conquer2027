@@ -22,6 +22,8 @@ uv sync --directory app
 
 To start the API, run `uv run --directory backend fastapi dev` and open [the API docs](http://127.0.0.1:8000/docs). Only the health endpoint is implemented; PostgreSQL is not required to start the API yet.
 
+For a local database, run `cp .env.example .env` and `docker compose up -d`. See [db/README.md](db/README.md#setup) for details and [backend/README.md](backend/README.md#tests) for running the database tests.
+
 # Rules
 
 See [RULES.md](RULES.md) for commit message conventions and the review process. Changes reach `main` through a pull request approved by another contributor or a repository maintainer.
