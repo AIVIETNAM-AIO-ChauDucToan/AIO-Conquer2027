@@ -1,0 +1,47 @@
+"All database functions in one place."
+
+from .connection import create_pool, database_url, init_schema
+from .repository import (
+    add_keywords,
+    create_review,
+    create_user,
+    delete_user,
+    get_keywords,
+    get_review,
+    get_user,
+    get_user_by_username,
+    get_user_credentials,
+    list_reviews,
+    list_unanalyzed_reviews,
+    list_users,
+    restore_review,
+    save_review_analysis,
+    sentiment_counts,
+    soft_delete_review,
+    top_keywords,
+    update_password_hash,
+)
+
+__all__ = [
+    "add_keywords",
+    "create_pool",
+    "create_review",
+    "create_user",
+    "database_url",
+    "delete_user",
+    "get_keywords",
+    "get_review",
+    "get_user",
+    "get_user_by_username",
+    "get_user_credentials",
+    "init_schema",
+    "list_reviews",
+    "list_unanalyzed_reviews",
+    "list_users",
+    "restore_review",
+    "save_review_analysis",
+    "sentiment_counts",
+    "soft_delete_review",
+    "top_keywords",
+    "update_password_hash",
+]
