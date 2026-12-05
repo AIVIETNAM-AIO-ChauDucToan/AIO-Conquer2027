@@ -22,6 +22,8 @@ uv sync --directory app
 
 To start the API, run `uv run --directory backend fastapi dev` and open [the API docs](http://127.0.0.1:8000/docs). Only the health endpoint is implemented; PostgreSQL is not required to start the API yet.
 
+To start the Streamlit feedback dashboard, run `uv sync --directory app` followed by `uv run --directory app app --server.address 127.0.0.1 --server.port 4173`, then open <http://127.0.0.1:4173/>. On Windows, `run-local.bat` runs these commands.
+
 # Rules
 
 See [RULES.md](RULES.md) for commit message conventions and the review process. Changes reach `main` through a pull request approved by another contributor or a repository maintainer.
