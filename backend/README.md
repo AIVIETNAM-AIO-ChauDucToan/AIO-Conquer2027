@@ -72,7 +72,7 @@ asyncio.run(main())
 
 ## Tests
 
-The tests need a PostgreSQL database that they can wipe: they drop and recreate the three tables and enums before every test. Without `TEST_DATABASE_URL` they are skipped.
+The tests need a PostgreSQL database that they can wipe: they drop and recreate the three tables and enums before every test. Without `TEST_DATABASE_URL` they are skipped. As a safety check, they refuse to run unless the test database name ends in `_test` and is not the same database as `DATABASE_URL`.
 
 With the [Docker database](../db/README.md#setup) running and `.env` copied from `.env.example`, run from `backend/`:
 

@@ -278,3 +278,23 @@ async def test_create_pool_uses_env(db, monkeypatch):
         assert await pool.fetchval("SELECT 1") == 1
     finally:
         await pool.close()
+
+
+# test database guard
+@pytest.mark.parametrize(
+    "test_url, app_url, safe",
+    [
+        ("postgresql://aio:aio@localhost:5433/aio_test", "postgresql://aio:aio@localhost:5433/aio", True),
+        ("postgresql://localhost/aio_conquer_test", None, True),
+        ("postgresql://aio:aio@localhost:5433/aio", None, False),
+        ("postgresql://localhost/", None, False),
+        ("postgresql://localhost", None, False),
+        ("postgresql://a:x@localhost:5433/aio_test", "postgresql://b:y@localhost:5433/aio_test", False),
+        ("postgresql://localhost/aio_test", "postgresql://localhost:5432/aio_test", False),
+        ("postgresql://localhost:5434/aio_test", "postgresql://localhost:5433/aio_test", True),
+    ],
+)
+def test_unsafe_reason(test_url, app_url, safe):
+    from .conftest import unsafe_reason
+
+    assert (unsafe_reason(test_url, app_url) is None) is safe
