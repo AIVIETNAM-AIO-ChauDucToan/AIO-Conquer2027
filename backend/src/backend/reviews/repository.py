@@ -1,0 +1,212 @@
+from abc import abstractmethod
+from collections.abc import Iterable
+from decimal import Decimal
+from typing import TypedDict
+
+from sqlalchemy import delete, func, select, update
+
+from backend.core.enums import SentimentLabel
+from backend.core.repository import BaseRepository, SqlAlchemyRepository, savepoint
+from backend.reviews.models import Review, ReviewKeyword
+
+Keywords = Iterable[tuple[str, Decimal | float]]
+
+
+class KeywordTotal(TypedDict):
+    term: str
+    review_count: int
+    total_weight: Decimal
+
+
+class ReviewRepository(BaseRepository[Review, int]):
+    @abstractmethod
+    async def get_by_id(
+        self, entity_id: int, *, include_deleted: bool = False
+    ) -> Review | None: ...
+
+    @abstractmethod
+    async def list_filtered(
+        self,
+        user_id: int | None = None,
+        topic: str | None = None,
+        sentiment: str | None = None,
+        include_deleted: bool = False,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[Review]: ...
+
+    @abstractmethod
+    async def list_unanalyzed(self, limit: int = 100) -> list[Review]: ...
+
+    @abstractmethod
+    async def soft_delete(self, review_id: int) -> bool: ...
+
+    @abstractmethod
+    async def restore(self, review_id: int) -> bool: ...
+
+    @abstractmethod
+    async def save_analysis(
+        self,
+        review_id: int,
+        topic: str,
+        sentiment: str,
+        sentiment_score: float | Decimal,
+        model_version: str,
+        keywords: Keywords = (),
+    ) -> Review | None: ...
+
+    @abstractmethod
+    async def sentiment_counts(self, topic: str | None = None) -> dict[str, int]: ...
+
+
+class SqlAlchemyReviewRepository(SqlAlchemyRepository[Review, int], ReviewRepository):
+    model = Review
+
+    async def get_by_id(self, entity_id: int, *, include_deleted: bool = False) -> Review | None:
+        stmt = select(Review).where(Review.id == entity_id)
+        if not include_deleted:
+            stmt = stmt.where(~Review.is_deleted)
+        return await self.session.scalar(stmt)
+
+    async def list_filtered(
+        self, user_id=None, topic=None, sentiment=None, include_deleted=False, limit=100, offset=0
+    ) -> list[Review]:
+        stmt = select(Review)
+        if not include_deleted:
+            stmt = stmt.where(~Review.is_deleted)
+        for column, value in (
+            (Review.user_id, user_id),
+            (Review.topic, topic),
+            (Review.sentiment, sentiment),
+        ):
+            if value is not None:
+                stmt = stmt.where(column == value)
+        stmt = stmt.order_by(Review.created_at.desc(), Review.id.desc()).limit(limit).offset(offset)
+        return list(await self.session.scalars(stmt))
+
+    async def list_unanalyzed(self, limit=100) -> list[Review]:
+        stmt = (
+            select(Review)
+            .where(~Review.is_deleted, Review.model_version.is_(None))
+            .order_by(Review.created_at, Review.id)
+            .limit(limit)
+        )
+        return list(await self.session.scalars(stmt))
+
+    async def _set_deleted(self, review_id: int, flag: bool) -> bool:
+        stmt = (
+            update(Review)
+            .where(Review.id == review_id, Review.is_deleted != flag)
+            .values(is_deleted=flag)
+        )
+        return (await self.session.execute(stmt)).rowcount == 1
+
+    async def soft_delete(self, review_id: int) -> bool:
+        return await self._set_deleted(review_id, True)
+
+    async def restore(self, review_id: int) -> bool:
+        return await self._set_deleted(review_id, False)
+
+    async def save_analysis(
+        self, review_id, topic, sentiment, sentiment_score, model_version, keywords: Keywords = ()
+    ) -> Review | None:
+        async with savepoint(self.session):
+            stmt = (
+                update(Review)
+                .where(Review.id == review_id)
+                .values(
+                    topic=topic,
+                    sentiment=sentiment,
+                    sentiment_score=Decimal(str(sentiment_score)),
+                    model_version=model_version,
+                )
+            )
+            if (await self.session.execute(stmt)).rowcount == 0:
+                return None
+            await self.session.execute(
+                delete(ReviewKeyword).where(ReviewKeyword.review_id == review_id)
+            )
+            self.session.add_all(
+                ReviewKeyword(review_id=review_id, term=term, weight=Decimal(str(weight)))
+                for term, weight in keywords
+            )
+            await self.session.flush()
+            review = await self.session.get(Review, review_id, populate_existing=True)
+        return review
+
+    async def sentiment_counts(self, topic=None) -> dict[str, int]:
+        stmt = (
+            select(Review.sentiment, func.count(Review.id))
+            .where(~Review.is_deleted, Review.sentiment.is_not(None))
+            .group_by(Review.sentiment)
+        )
+        if topic is not None:
+            stmt = stmt.where(Review.topic == topic)
+        counts = {label.value: 0 for label in reversed(SentimentLabel)}
+        counts.update((await self.session.execute(stmt)).all())
+        return counts
+
+
+class KeywordRepository(BaseRepository[ReviewKeyword, int]):
+    @abstractmethod
+    async def upsert_keywords(self, review_id: int, keywords: Keywords) -> None: ...
+
+    @abstractmethod
+    async def list_for_review(self, review_id: int) -> list[ReviewKeyword]: ...
+
+    @abstractmethod
+    async def top_keywords(
+        self, limit: int = 20, sentiment: str | None = None
+    ) -> list[KeywordTotal]: ...
+
+
+class SqlAlchemyKeywordRepository(SqlAlchemyRepository[ReviewKeyword, int], KeywordRepository):
+    model = ReviewKeyword
+
+    async def upsert_keywords(self, review_id: int, keywords: Keywords) -> None:
+        weights = dict(keywords)
+        if not weights:
+            return
+        async with savepoint(self.session):
+            # Serialize writers on the same parent before reading or inserting its terms.
+            await self.session.execute(
+                update(Review).where(Review.id == review_id).values(content=Review.content)
+            )
+            stmt = (
+                select(ReviewKeyword)
+                .where(ReviewKeyword.review_id == review_id, ReviewKeyword.term.in_(weights))
+                .with_for_update()
+            )
+            existing = {row.term: row for row in await self.session.scalars(stmt)}
+            for term, weight in weights.items():
+                row = existing.get(term)
+                if row is None:
+                    row = ReviewKeyword(review_id=review_id, term=term)
+                    self.session.add(row)
+                row.weight = Decimal(str(weight))
+
+    async def list_for_review(self, review_id: int) -> list[ReviewKeyword]:
+        stmt = (
+            select(ReviewKeyword)
+            .where(ReviewKeyword.review_id == review_id)
+            .order_by(ReviewKeyword.weight.desc(), ReviewKeyword.term)
+        )
+        return list(await self.session.scalars(stmt))
+
+    async def top_keywords(self, limit=20, sentiment=None) -> list[KeywordTotal]:
+        count = func.count(ReviewKeyword.id)
+        weight = func.sum(ReviewKeyword.weight)
+        stmt = (
+            select(ReviewKeyword.term, count, weight)
+            .join(Review)
+            .where(~Review.is_deleted)
+            .group_by(ReviewKeyword.term)
+            .order_by(count.desc(), weight.desc(), ReviewKeyword.term)
+            .limit(limit)
+        )
+        if sentiment is not None:
+            stmt = stmt.where(Review.sentiment == sentiment)
+        return [
+            KeywordTotal(term=term, review_count=n, total_weight=w)
+            for term, n, w in await self.session.execute(stmt)
+        ]

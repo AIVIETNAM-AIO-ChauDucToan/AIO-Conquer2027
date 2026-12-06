@@ -1,4 +1,4 @@
-# Runs a local PostgreSQL with the project schema and a separate test database.
+# Runs a local PostgreSQL with separate application and test databases.
 services:
   db:
     image: postgres:16
@@ -10,7 +10,6 @@ services:
       - "${DB_PORT:-5433}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./db/init.sql:/docker-entrypoint-initdb.d/10-schema.sql:ro
       - ./db/create_test_db.sql:/docker-entrypoint-initdb.d/20-test-db.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U aio -d aio"]

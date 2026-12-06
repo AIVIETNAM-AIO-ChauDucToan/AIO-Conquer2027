@@ -1,18 +1,18 @@
 # Structure
 
-`init.sql` holds the PostgreSQL schema:
+Alembic manages the PostgreSQL schema. `init.sql` remains as a legacy SQL reference.
 
 | Table | Columns | Notes |
 | --- | --- | --- |
-| `users` | `id`, `username`, `email`, `password_hash`, `role`, `created_at` | `username` and `email` are unique; `password_hash` stores a hash, never the plain password; `role` defaults to `customer` |
+| `users` | `id`, `username`, `email`, `password_hash`, `role`, `created_at` | `username` and `email` are unique; `password_hash` stores a hash, never the plain password; `role` defaults to `user` |
 | `reviews` | `id`, `user_id`, `content`, `rating`, `is_deleted`, `created_at`, `topic`, `sentiment`, `sentiment_score`, `model_version` | `user_id` → `users.id`; `rating` is 1–5 or NULL; `sentiment_score` is between -1 and 1; model columns stay NULL until the review is analysed |
 | `review_keywords` | `id`, `review_id`, `term`, `weight` | `review_id` → `reviews.id`; one row per `(review_id, term)` |
 
-Enums: `user_role` (`customer`, `admin`), `topic_label` (`lecturer`, `program`, `other`), `sentiment_label` (`positive`, `neutral`, `negative`).
+[Shared backend enums](../backend/src/backend/core/enums.py) (`UserRole`, `TopicLabel`, and `SentimentLabel`) correspond to `user_role` (`user`, `admin`), `topic_label` (`lecturer`, `curriculum`, `facility`, `others`), `sentiment_label` (`positive`, `neutral`, `negative`).
 
 Deleting a user deletes their reviews, and deleting a review deletes its keywords (`ON DELETE CASCADE`). Normal review deletion is a soft delete through `is_deleted`.
 
-The Python functions that read and write these tables live in [`backend/src/backend/db/`](../backend/README.md#database).
+The auth and reviews features own the [repositories that read and write these tables](../backend/README.md#database).
 
 `create_test_db.sql` creates the `aio_test` database when the Docker container starts for the first time.
 
@@ -27,23 +27,26 @@ cp .env.example .env
 docker compose up -d
 ```
 
-This starts PostgreSQL on `localhost:5433` (user `aio`, password `aio`) with two databases: `aio`, which already has the schema, and `aio_test`, which the backend tests wipe and rebuild. Port 5433 avoids clashing with a PostgreSQL server already using 5432. If 5433 is also taken (`port is already allocated`), set `DB_PORT` in `.env` to a free port and change the port in both URLs to match. The URLs for both are in `.env`.
-
-The schema scripts only run when the data volume is empty. After changing `init.sql`, reset the database (this deletes its data):
+On first startup, Docker creates empty application and test databases (`aio` and
+`aio_test`) on `localhost:5433`. After PostgreSQL is ready, create the application
+tables and both default accounts:
 
 ```sh
-docker compose down -v
-docker compose up -d
+cd backend
+uv run --env-file ../.env alembic upgrade head
 ```
 
-Open a SQL shell with `docker compose exec db psql -U aio -d aio`.
+Set private seed passwords before running migrations outside local development.
+The [migration guide](../backend/README.md#database-migrations) lists the account
+settings and the procedure for an existing database. Tests rebuild `aio_test`
+separately.
+
+If port 5433 is taken, set `DB_PORT` in `.env` and change the port in both database
+URLs to match. From the repository root, open a SQL shell with
+`docker compose exec db psql -U aio -d aio`.
 
 ## Your own PostgreSQL server
 
-From `db/`, against a running PostgreSQL server and an existing database:
-
-```sh
-psql -v ON_ERROR_STOP=1 -h localhost -U db_user -d db_name -f init.sql
-```
-
-Replace `db_user` and `db_name` with your PostgreSQL role and database name. The script only creates objects that are missing, so running it again is safe. This folder has no `uv` project or lockfile.
+Create the application database, set its `DATABASE_URL` in the root `.env`, and
+run the same Alembic upgrade from `backend/`. For integration tests, also create
+a disposable database ending in `_test` and set `TEST_DATABASE_URL` to its URL.

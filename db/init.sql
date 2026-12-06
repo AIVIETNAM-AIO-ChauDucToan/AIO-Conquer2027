@@ -6,10 +6,10 @@ BEGIN;
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'user_role') THEN
-        CREATE TYPE user_role AS ENUM ('customer', 'admin');
+        CREATE TYPE user_role AS ENUM ('user', 'admin');
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'topic_label') THEN
-        CREATE TYPE topic_label AS ENUM ('lecturer', 'program', 'other');
+        CREATE TYPE topic_label AS ENUM ('lecturer', 'curriculum', 'facility', 'others');
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'sentiment_label') THEN
         CREATE TYPE sentiment_label AS ENUM ('positive', 'neutral', 'negative');
@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS users (
     username       varchar(50)   NOT NULL UNIQUE,
     email          varchar(255)  NOT NULL UNIQUE,
     password_hash  varchar(255)  NOT NULL,  -- hashed, never the real password
-    role           user_role     NOT NULL DEFAULT 'customer',
+    role           user_role     NOT NULL DEFAULT 'user',
     created_at     timestamptz   NOT NULL DEFAULT now()
 );
 
