@@ -1,16 +1,13 @@
-# Structure
+# Streamlit demo
 
-- `src/app/` is the Python package for the Streamlit demo. It currently contains only a placeholder.
-- `pyproject.toml` declares Streamlit for the UI and HTTPX for requests to the [FastAPI backend](../backend/README.md).
+`src/app/streamlit_app.py` contains the AIO feedback dashboard UI and sample data. The demo does not call the API or connect to PostgreSQL yet.
 
-The demo will call the API. It will not run the model or connect to PostgreSQL directly.
+## Run
 
-# Setup
-
-With [uv](https://docs.astral.sh/uv/) installed, run from `app/`:
+From the repository root, complete the [team setup](../README.md#setup) and run:
 
 ```sh
-uv sync
+just ui
 ```
 
-There is no Streamlit page to launch yet.
+Then open <http://127.0.0.1:4173/>.

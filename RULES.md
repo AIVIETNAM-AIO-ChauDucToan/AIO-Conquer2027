@@ -15,6 +15,8 @@ Use `type(scope): description`. Omit the scope for repository-wide changes (`typ
 
 Keep each commit focused on one change. Write a short description that starts with a verb, such as `add`, `fix`, or `update`.
 
+Omit `Co-authored-by:` trailers by default. Add one only when the person requesting the commit explicitly asks to credit that co-author for that commit.
+
 ## Review and merge
 
 1. Create a branch from `main` and push your commits to that branch. Do not push directly to `main`.

@@ -1,0 +1,20 @@
+[theme]
+base = "light"
+paddingTop = "0px"
+primaryColor = "#139b4a"
+backgroundColor = "#f7f8fa"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#111827"
+borderColor = "#e4e7ec"
+headingFontSizes = ["1.5rem", "1.125rem", "0.9375rem"]
+baseRadius = "medium"
+showWidgetBorder = true
+chartCategoricalColors = ["#139b4a", "#98a2b3", "#d94b4b", "#7a5bd0", "#128c86"]
+
+[theme.sidebar]
+paddingTop = "0px"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#eaf8f0"
+
+[client]
+toolbarMode = "minimal"
