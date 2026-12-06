@@ -16,11 +16,14 @@ s.setdefault("recent", [item.copy() for item in RECENT])
 s.setdefault("next_fb_id", len(RECENT) + 1)
 s.setdefault("records", [r.copy() for r in ROWS])
 s.setdefault("updated", "09:20")
-s.setdefault("selected", ROWS[0][0])
+s.setdefault("selected", None)
 s.setdefault("scope", "Tất cả")
 
 
 def go(page):
+    if page != PAGES[3]:
+        s.selected = None
+        s.fb_editing = False
     s.page = page
 
 
@@ -168,30 +171,80 @@ if page == PAGES[4]:
 
 header, actions = st.columns([3, 2], vertical_alignment="center")
 header.title(page)
-header.caption(f"Đang xem: {s.scope} · 3.245 feedback · cập nhật lúc {s.updated}")
+if page == PAGES[2]:
+    header.caption(f"Đang xem: {s.scope} · 3.245 feedback · cập nhật lúc {s.updated}")
+else:
+    header.caption(f"Đang xem: **{s.scope}** · {len(s.records)} feedback")
 with actions.container(horizontal=True, horizontal_alignment="right"):
     if page == PAGES[2]:
         st.button("Làm mới", icon=":material/refresh:", on_click=lambda: s.update(updated=datetime.now().strftime("%H:%M")))
     export_slot = st.empty()
 
 def reset_filters():
-    for key in ["topic", "sentiment", "query", "period", "scope"]:
+    for key in ["topic", "sentiment", "query", "period", "fb_topic", "fb_sentiment", "fb_query", "fb_period", "scope", "urgent_only", "fb_page"]:
         s.pop(key, None)
 
-with st.container(border=True, horizontal=True, vertical_alignment="bottom"):
-    topic = st.selectbox("Chủ đề", ["Tất cả", *TOPIC_LABELS.values()], key="topic")
-    sentiment = st.selectbox("Sentiment", ["Tất cả", "Positive", "Neutral", "Negative"], key="sentiment")
-    period = st.selectbox("Kỳ", ["30 ngày gần nhất", "7 ngày gần nhất", "90 ngày gần nhất"], key="period")
-    query = st.text_input("Tìm từ khoá", placeholder="Tìm từ khoá...", key="query").strip().casefold()
-    st.button("Xoá lọc", on_click=reset_filters)
+if page == PAGES[2]:
+    with st.container(border=True, horizontal=True, vertical_alignment="bottom"):
+        topic = st.selectbox("Chủ đề", ["Tất cả", *TOPIC_LABELS.values()], key="topic")
+        sentiment = st.selectbox("Sentiment", ["Tất cả", "Positive", "Neutral", "Negative"], key="sentiment")
+        period = st.selectbox("Kỳ", ["30 ngày gần nhất", "7 ngày gần nhất", "90 ngày gần nhất"], key="period")
+        query = st.text_input("Tìm từ khoá", placeholder="Tìm từ khoá...", key="query").strip().casefold()
+        st.button("Xoá lọc", on_click=reset_filters)
+    rows = [r for r in s.records if s.scope in ("Tất cả", r[2]) and sentiment in ("Tất cả", r[4])
+            and topic in ("Tất cả", r[6]) and (not query or query in " ".join(map(str, r)).casefold())]
+else:
+    with st.container(border=True, horizontal=True, vertical_alignment="center", key="fb_filter_bar"):
+        st.markdown(":material/filter_alt: **Bộ lọc**", width="content")
+        topic = st.selectbox(
+            "Chủ đề",
+            ["Tất cả", *TOPIC_LABELS.values()],
+            format_func=lambda v: f"Chủ đề: {v}",
+            label_visibility="collapsed",
+            key="fb_topic",
+            width=165,
+        )
+        sentiment = st.selectbox(
+            "Sentiment",
+            ["Tất cả", "Positive", "Neutral", "Negative"],
+            format_func=lambda v: f"Sentiment: {v}",
+            label_visibility="collapsed",
+            key="fb_sentiment",
+            width=185,
+        )
+        period = st.selectbox(
+            "Kỳ",
+            ["30 ngày gần nhất", "7 ngày gần nhất", "90 ngày gần nhất"],
+            label_visibility="collapsed",
+            key="fb_period",
+            width=165,
+        )
+        query = st.text_input(
+            "Tìm trong feedback",
+            placeholder="Tìm trong feedback...",
+            icon=":material/search:",
+            label_visibility="collapsed",
+            key="fb_query",
+        ).strip().casefold()
+        rows = [r for r in s.records if s.scope in ("Tất cả", r[2]) and sentiment in ("Tất cả", r[4])
+                and topic in ("Tất cả", r[6]) and (not query or query in " ".join(map(str, r)).casefold())]
+        display_count = sum(r[4] == "Negative" for r in rows) if s.get("urgent_only") else len(rows)
+        st.caption(f"{display_count} kết quả", width="content")
+        if topic != "Tất cả" or sentiment != "Tất cả" or query or s.scope != "Tất cả" or s.get("urgent_only"):
+            st.button("Xoá lọc", key="fb_reset_filters", type="tertiary", on_click=reset_filters)
 
-rows = [r for r in s.records if s.scope in ("Tất cả", r[2]) and sentiment in ("Tất cả", r[4])
-        and topic in ("Tất cả", r[6]) and (not query or query in " ".join(map(str, r)).casefold())]
-export_slot.download_button("Xuất báo cáo" if page == PAGES[2] else "Xuất CSV", csv_bytes(COLUMNS, rows),
-                            "aio-feedback.csv", "text/csv", type="primary", icon=":material/download:")
+export_rows = [r for r in rows if r[4] == "Negative"] if (page == PAGES[3] and s.get("urgent_only")) else rows
+export_slot.download_button(
+    "Xuất báo cáo" if page == PAGES[2] else "Xuất CSV",
+    csv_bytes(COLUMNS, export_rows),
+    "aio-feedback.csv",
+    "text/csv",
+    type="primary" if page == PAGES[2] else "secondary",
+    icon=":material/download:",
+)
 if page == PAGES[2]:
     from app.dashboard import dashboard
     dashboard(rows, False, go)
 else:
     from app.feedback import feedback
-    feedback(rows)
+    feedback(rows, reset_filters=reset_filters)
