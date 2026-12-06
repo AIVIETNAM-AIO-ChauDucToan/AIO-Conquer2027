@@ -5,6 +5,8 @@ import streamlit as st
 
 from app.sample_data import COLUMNS, KEYWORDS, MODULES, PAGES, RECENT, ROWS, csv_bytes
 
+SHOW_ADMIN_SIDEBAR_ACTIONS = False
+
 st.set_page_config(page_title="AIO · Student Feedback Analyser", page_icon=":material/forum:", layout="wide", initial_sidebar_state=252)
 st.html(Path(__file__).with_name("theme.css"))
 s = st.session_state
@@ -51,10 +53,11 @@ if page != PAGES[0]:
                 for label, target, icon in [("Dashboard", PAGES[2], "dashboard"), ("Feedback chi tiết", PAGES[3], "forum"),
                                             ("Import / Phân tích nhanh", PAGES[4], "upload_file")]:
                     nav(label, target, icon)
-                st.download_button("Xuất báo cáo", csv_bytes(COLUMNS, s.records), "feedback.csv", "text/csv",
-                                   icon=":material/download:", type="tertiary", width="stretch")
-                with st.popover("Quản lý", icon=":material/settings:", type="tertiary", width="stretch"):
-                    st.checkbox("Hiện cảnh báo feedback cần xử lý gấp", value=True, key="alerts", persist_state="session")
+                if SHOW_ADMIN_SIDEBAR_ACTIONS:
+                    st.download_button("Xuất báo cáo", csv_bytes(COLUMNS, s.records), "feedback.csv", "text/csv",
+                                       icon=":material/download:", type="tertiary", width="stretch")
+                    with st.popover("Quản lý", icon=":material/settings:", type="tertiary", width="stretch"):
+                        st.checkbox("Hiện cảnh báo feedback cần xử lý gấp", value=True, key="alerts", persist_state="session")
         if not student:
             with st.container(key="rail_scope", gap=None):
                 st.html('<div class="rail-label">PHẠM VI</div>')
