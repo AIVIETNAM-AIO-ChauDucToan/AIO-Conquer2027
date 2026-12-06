@@ -213,3 +213,11 @@
   .done-summary section + section {border-left:0;border-top:1px solid #eef0f3}
   .done-stats {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+.st-key-student_form, [class*="st-key-recent_card_"] {
+    background:white; border-radius:12px; box-shadow:0 1px 3px #1018280b;
+}
+.st-key-student_form {padding:clamp(16px, 3vw, 28px); margin-block:12px 20px}
+.feedback-help,.topic-hints {display:flex;align-items:center;flex-wrap:wrap;gap:8px;color:#667085;font-size:.8rem}
+.feedback-help {justify-content:space-between}
+.topic-hints span {padding:5px 10px;border:1px solid #dde3ea;border-radius:20px;background:#f8fafc;color:#475467}

@@ -42,8 +42,12 @@ if page != PAGES[0]:
     with st.sidebar, st.container(key="side_rail", gap=None):
         brand()
         student = page == PAGES[1]
-        initials, name, role = ("AT", "An Trần", "Student") if student else ("HL", "Huyền Lê Diễm", "Admin")
-        st.html(f'<div class="rail-user"><b>{initials}</b><div><strong>{name}</strong><small>{role}</small></div><span>···</span></div>')
+        name = "An Trần · Student" if student else "Huyền Lê Diễm · Admin"
+        with st.popover(name, key=f"account_{student}", icon=":material/manage_accounts:", width="stretch"):
+            st.caption("Đổi tài khoản")
+            target = PAGES[2] if student else PAGES[1]
+            other = "Huyền Lê Diễm · Admin" if student else "An Trần · Student"
+            st.button(other, key="switch_account", on_click=go, args=(target,), width="stretch")
         st.html('<div class="rail-label">MENU</div>')
         with st.container(key="rail_menu", gap=None):
             if student:
@@ -96,27 +100,38 @@ if page == PAGES[0]:
 
 if page == PAGES[1]:
     with st.container(key="submit_page"):
-        st.title(page)
-        st.write("Góp ý của bạn giúp AIO tốt hơn. **Admin không thấy tên bạn.**　:green-badge[Luôn ẩn danh]")
-        if s.pop("sent", False):
-            st.success("Đã gửi feedback. Cảm ơn bạn!")
-        with st.container(border=True):
-            st.subheader("Chia sẻ góp ý của bạn")
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.title(page, width="stretch")
+            st.badge("Luôn ẩn danh", color="green", icon=":material/verified_user:")
+        st.write("Góp ý của bạn giúp AIO tốt hơn. **Bạn cứ thoải mái chia sẻ nhé, mọi góp ý của bạn đều ẩn danh.**")
+        with st.container(border=True, key="student_form"):
+            st.markdown("### :green[:material/chat:]　Chia sẻ góp ý của bạn")
             st.caption("Mọi ý kiến đều giúp trải nghiệm học tập tốt hơn.")
+            st.divider()
             st.selectbox("Phạm vi *", ["M01", "Chung", "M02", "M03"], format_func=lambda m: f"{m} – {MODULES[m]}", key="course")
-            st.pills("Bạn có thể góp ý về", ["Giảng viên / Mentor", "Nội dung / Bài tập", "Cơ sở / Nền tảng"])
-            message = st.text_area("Feedback *", key="message", height=150, placeholder="Ví dụ: Mentor support nhiệt tình nhưng deadline bài tập hơi gấp…")
+            st.html('<div class="topic-hints">Bạn có thể góp ý về: <span>Giảng viên / Mentor</span>'
+                    '<span>Nội dung / Bài tập</span><span>Cơ sở / Nền tảng</span></div>')
+            message = st.text_area("Feedback *", key="message", height=165, placeholder="Ví dụ: Mentor support nhiệt tình nhưng deadline bài tập hơi gấp…")
             words = len(message.split())
-            st.caption(f"Tiếng Việt có/không dấu và tiếng Anh đều được.　{words} từ · tối thiểu 5 từ")
+            st.html(f'<div class="feedback-help"><span>Tiếng Việt có/không dấu và tiếng Anh đều được.</span>'
+                    f'<span>{words} từ · tối thiểu 5 từ</span></div>')
             st.button("Gửi feedback", icon=":material/send:", disabled=words < 5, type="primary", on_click=send_feedback)
-        st.subheader("Gần đây", anchor="recent")
-        for index, (module, message, age) in enumerate(s.recent):
+            if s.pop("sent", False):
+                st.success("Đã gửi feedback. Cảm ơn bạn!")
+        with st.container(horizontal=True, vertical_alignment="bottom"):
+            with st.container(width="stretch", gap=None):
+                st.subheader("Gần đây", anchor="recent")
+                st.caption("Những feedback bạn vừa gửi")
+            expanded = s.get("all_feedback", False)
+            st.button("Thu gọn" if expanded else "Xem tất cả →", type="tertiary",
+                      on_click=s.update, kwargs={"all_feedback": not expanded})
+        for index, (module, message, age) in enumerate(s.recent if expanded else s.recent[:3]):
             if index % 3 == 0:
                 recent_cols = st.columns(3)
-            with recent_cols[index % 3].container(border=True):
-                st.badge(module)
+            with recent_cols[index % 3].container(border=True, key=f"recent_card_{index}"):
+                st.badge(module, color="green")
                 st.text(message)
-                st.caption(age)
+                st.caption(f":material/schedule: {age}")
     st.stop()
 
 if page == PAGES[4]:
