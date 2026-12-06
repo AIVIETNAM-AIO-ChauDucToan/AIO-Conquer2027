@@ -1,7 +1,7 @@
 import pandas as pd
 import streamlit as st
 
-from app.sample_data import COLUMNS
+from app.sample_data import COLUMNS, TOPIC_LABELS
 
 
 def feedback(rows):
@@ -40,7 +40,10 @@ def feedback(rows):
                                       columns=["Từ", "Điểm gốc", "Điểm cuối"]))
         with st.popover("Sửa nhãn"):
             labels = ["Negative", "Neutral", "Positive"]
+            topics = list(TOPIC_LABELS.values())
             label = st.selectbox("Sentiment", labels, index=labels.index(row[4]) if row[4] in labels else 1, key="label"+row[0])
+            topic = st.selectbox("Chủ đề", topics, index=topics.index(row[6]) if row[6] in topics else len(topics) - 1, key="topic_"+row[0])
             if st.button("Lưu"):
                 row[4] = label
+                row[6] = topic
                 st.rerun()

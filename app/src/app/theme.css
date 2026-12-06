@@ -102,8 +102,9 @@
 .urgent-module { color:#12723e; background:#f2faf5; border:1px solid #afdcc0; border-radius:6px; padding:3px 8px; font-weight:600; }
 .urgent-preview { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .urgent-topic { display:inline-block; border-radius:20px; padding:4px 8px; font-size:12px; background:#eff2f6; color:#475467; }
-.urgent-topic[data-topic="Curriculum"] { background:#f4efff; color:#7148b8; }
-.urgent-topic[data-topic="Facilities"] { background:#fff6e6; color:#935800; }
+.urgent-topic[data-topic="Lecturer" i] { background:#eff6ff; color:#2563eb; }
+.urgent-topic[data-topic="Curriculum" i] { background:#f4efff; color:#7148b8; }
+.urgent-topic[data-topic="Facility" i] { background:#fff6e6; color:#935800; }
 .urgent-fields strong { text-align:right; color:#c53c3c; }
 [class*="st-key-urgent_row_"] button p { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
 @media(max-width:760px) {
@@ -178,9 +179,9 @@
 .review-pill {display:inline-block;border-radius:20px;padding:3px 8px;color:#475467;background:#f2f4f7;white-space:nowrap;font-weight:600}
 .review-pill[data-label=Positive] {color:#12723e;background:#edf9f2}
 .review-pill[data-label=Negative] {color:#c53c3c;background:#fef2f2}
-.review-pill[data-label=Curriculum] {color:#7148b8;background:#f4efff}
-.review-pill[data-label=Lecturer] {color:#2563eb;background:#eff6ff}
-.review-pill[data-label=Facilities] {color:#935800;background:#fff6e6}
+.review-pill[data-label="Curriculum" i] {color:#7148b8;background:#f4efff}
+.review-pill[data-label="Lecturer" i] {color:#2563eb;background:#eff6ff}
+.review-pill[data-label="Facility" i] {color:#935800;background:#fff6e6}
 .st-key-import_footer {padding-top:12px;border-top:1px solid #eef0f3}
 .st-key-import_footer small {display:block;text-align:right}
 
@@ -221,3 +222,38 @@
 .feedback-help,.topic-hints {display:flex;align-items:center;flex-wrap:wrap;gap:8px;color:#667085;font-size:.8rem}
 .feedback-help {justify-content:space-between}
 .topic-hints span {padding:5px 10px;border:1px solid #dde3ea;border-radius:20px;background:#f8fafc;color:#475467}
+.st-key-account_False,.st-key-account_True {margin-bottom:18px}
+.st-key-account_False button::before,.st-key-account_True button::before {content:"HL";display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:50%;background:#dff4e7;color:#0b7d3a;font-weight:700}
+.st-key-account_True button::before {content:"AT"}
+.st-key-feedback_heading {padding-bottom:18px;border-bottom:1px solid #eef0f3;gap:12px}
+.st-key-feedback_heading > :first-child p {display:grid;place-items:center;width:40px;height:40px;margin:0;border-radius:10px;background:#eaf8f0;color:#139b4a;font-size:20px}
+.feedback-heading-text strong,.feedback-heading-text small {display:block}
+.feedback-heading-text strong {font-size:15px;color:#111827;line-height:1.35}
+.feedback-heading-text small {font-size:12px;color:#667085;margin-top:2px}
+.feedback-help .ready,.st-key-history_toggle button {color:#0b7d3a;font-weight:600}
+.recent-message {white-space:pre-wrap;overflow-wrap:anywhere;color:#111827}
+[class*="st-key-recent_card_"] {height:100%;padding:14px;border-radius:10px}
+.st-key-student_form button[kind=primary] {min-height:40px;background:#139b4a;color:white;border-radius:8px}
+.st-key-student_form button[kind=primary]:disabled {background:#96d4b0}
+@media(max-width:760px){.st-key-submit_page [data-testid=stHorizontalBlock]:has([class*="st-key-recent_card_"]) {display:grid;grid-template-columns:minmax(0,1fr)}}
+
+.st-key-my_feedback_page {max-width:820px;margin-inline:auto}
+.st-key-my_fb_new_btn button {min-height:40px;background:#139b4a;color:white;border-radius:8px}
+.st-key-my_feedback_filters,[class*="st-key-my_fb_card_"],.st-key-my_fb_empty {background:white;border-radius:12px;box-shadow:0 1px 3px #1018280b}
+.st-key-my_feedback_filters {padding:14px 18px}
+.st-key-my_fb_meta {padding:4px 2px}
+[class*="st-key-my_fb_card_"] {padding:18px 20px;gap:10px}
+.my-fb-body {margin:2px 0 4px;font-size:14px;line-height:1.6;color:#111827;white-space:pre-wrap;overflow-wrap:anywhere}
+[class*="st-key-my_fb_actions_"] {padding-top:10px;border-top:1px solid #eef0f3;gap:6px}
+[class*="st-key-my_fb_actions_"] button {min-height:32px;padding:4px 10px;border-radius:8px;color:#475467}
+[class*="st-key-my_fb_actions_"] button:hover {background:#f2f4f7;color:#111827}
+[class*="st-key-del_btn_"] button:hover {background:#fef2f2;color:#c53c3c}
+[class*="st-key-my_fb_confirm_"] {padding:10px 14px;border:1px solid #fecaca;border-radius:10px;background:#fef2f2}
+[class*="st-key-confirm_del_"] button {background:#d94b4b;color:white;border-radius:8px}
+[class*="st-key-confirm_del_"] button:hover {background:#b63737}
+.st-key-my_fb_empty {padding:36px 20px;text-align:center;align-items:center}
+.st-key-my_fb_empty > :first-child p {display:grid;place-items:center;width:48px;height:48px;margin:0 auto 4px;border-radius:12px;background:#eaf8f0;color:#139b4a;font-size:24px}
+@media(max-width:760px){
+  .st-key-my_fb_header {flex-direction:column;align-items:stretch}
+  .st-key-my_feedback_filters {flex-direction:column;align-items:stretch}
+}

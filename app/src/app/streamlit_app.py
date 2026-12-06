@@ -1,9 +1,10 @@
 from datetime import datetime
+from html import escape
 from pathlib import Path
 
 import streamlit as st
 
-from app.sample_data import COLUMNS, KEYWORDS, MODULES, PAGES, RECENT, ROWS, csv_bytes
+from app.sample_data import COLUMNS, KEYWORDS, MODULES, PAGES, RECENT, ROWS, TOPIC_HINTS, TOPIC_LABELS, csv_bytes
 
 SHOW_ADMIN_SIDEBAR_ACTIONS = False
 
@@ -11,7 +12,8 @@ st.set_page_config(page_title="AIO · Student Feedback Analyser", page_icon=":ma
 st.html(Path(__file__).with_name("theme.css"))
 s = st.session_state
 s.setdefault("page", PAGES[2])
-s.setdefault("recent", list(RECENT))
+s.setdefault("recent", [item.copy() for item in RECENT])
+s.setdefault("next_fb_id", len(RECENT) + 1)
 s.setdefault("records", [r.copy() for r in ROWS])
 s.setdefault("updated", "09:20")
 s.setdefault("selected", ROWS[0][0])
@@ -22,13 +24,28 @@ def go(page):
     s.page = page
 
 
+def sign_in():
+    go(PAGES[1] if s.username.strip().lower().startswith("an") else PAGES[2])
+
+
 def nav(label, target, icon):
     st.button(label, key="nav_" + label, icon=f":material/{icon}:", type="primary" if s.page == target else "tertiary",
               width="stretch", on_click=go, args=(target,))
 
 
 def send_feedback():
-    s.recent.insert(0, (s.course, s.message.strip(), "Vừa xong"))
+    s.recent.insert(
+        0,
+        {
+            "id": f"fb-{s.next_fb_id}",
+            "module": s.course,
+            "message": s.message.strip(),
+            "age": "Vừa xong",
+            "hours_ago": 0,
+            "edited": False,
+        },
+    )
+    s.next_fb_id += 1
     s.message = ""
     s.sent = True
 
@@ -41,9 +58,9 @@ page = s.page
 if page != PAGES[0]:
     with st.sidebar, st.container(key="side_rail", gap=None):
         brand()
-        student = page == PAGES[1]
+        student = page in (PAGES[1], PAGES[5])
         name = "An Trần · Student" if student else "Huyền Lê Diễm · Admin"
-        with st.popover(name, key=f"account_{student}", icon=":material/manage_accounts:", width="stretch"):
+        with st.popover(name, key=f"account_{student}", width="stretch"):
             st.caption("Đổi tài khoản")
             target = PAGES[2] if student else PAGES[1]
             other = "Huyền Lê Diễm · Admin" if student else "An Trần · Student"
@@ -52,7 +69,7 @@ if page != PAGES[0]:
         with st.container(key="rail_menu", gap=None):
             if student:
                 nav("Gửi feedback", PAGES[1], "send")
-                st.markdown("[:material/forum:　Feedback của tôi](#recent)")
+                nav("Feedback của tôi", PAGES[5], "forum")
             else:
                 for label, target, icon in [("Dashboard", PAGES[2], "dashboard"), ("Feedback chi tiết", PAGES[3], "forum"),
                                             ("Import / Phân tích nhanh", PAGES[4], "upload_file")]:
@@ -91,10 +108,10 @@ if page == PAGES[0]:
         st.caption("CHÀO MỪNG TRỞ LẠI")
         st.title("Đăng nhập")
         st.write("Sử dụng tài khoản AIO của bạn để tiếp tục.")
-        st.text_input("Tên đăng nhập", value="huyen.le")
+        st.text_input("Tên đăng nhập", value="huyen.le", key="username")
         st.text_input("Mật khẩu", value="password", type="password")
         st.checkbox("Ghi nhớ đăng nhập", True)
-        st.form_submit_button("Đăng nhập", type="primary", width="stretch", on_click=go, args=(PAGES[2],))
+        st.form_submit_button("Đăng nhập", type="primary", width="stretch", on_click=sign_in)
         st.caption("Quên mật khẩu? Chưa có tài khoản? Liên hệ ban điều phối AIO.")
     st.stop()
 
@@ -104,34 +121,44 @@ if page == PAGES[1]:
             st.title(page, width="stretch")
             st.badge("Luôn ẩn danh", color="green", icon=":material/verified_user:")
         st.write("Góp ý của bạn giúp AIO tốt hơn. **Bạn cứ thoải mái chia sẻ nhé, mọi góp ý của bạn đều ẩn danh.**")
+        if s.pop("sent", False):
+            st.success("Góp ý của bạn đã được ghi nhận ẩn danh.", title="Đã gửi feedback. Cảm ơn bạn!", icon=":material/check_circle:")
         with st.container(border=True, key="student_form"):
-            st.markdown("### :green[:material/chat:]　Chia sẻ góp ý của bạn")
-            st.caption("Mọi ý kiến đều giúp trải nghiệm học tập tốt hơn.")
-            st.divider()
+            with st.container(horizontal=True, vertical_alignment="center", key="feedback_heading"):
+                st.markdown(":material/chat:", width="content")
+                st.html('<div class="feedback-heading-text"><strong>Chia sẻ góp ý của bạn</strong>'
+                        '<small>Mọi ý kiến đều giúp trải nghiệm học tập tốt hơn.</small></div>')
             st.selectbox("Phạm vi *", ["M01", "Chung", "M02", "M03"], format_func=lambda m: f"{m} – {MODULES[m]}", key="course")
-            st.html('<div class="topic-hints">Bạn có thể góp ý về: <span>Giảng viên / Mentor</span>'
-                    '<span>Nội dung / Bài tập</span><span>Cơ sở / Nền tảng</span></div>')
+            hints = "".join(f"<span>{escape(label)}</span>" for label in TOPIC_HINTS)
+            st.html(f'<div class="topic-hints">Bạn có thể góp ý về: {hints}</div>')
             message = st.text_area("Feedback *", key="message", height=165, placeholder="Ví dụ: Mentor support nhiệt tình nhưng deadline bài tập hơi gấp…")
             words = len(message.split())
             st.html(f'<div class="feedback-help"><span>Tiếng Việt có/không dấu và tiếng Anh đều được.</span>'
-                    f'<span>{words} từ · tối thiểu 5 từ</span></div>')
+                    f'<span class="{"ready" if words >= 5 else ""}">{words} từ · tối thiểu 5 từ</span></div>')
             st.button("Gửi feedback", icon=":material/send:", disabled=words < 5, type="primary", on_click=send_feedback)
-            if s.pop("sent", False):
-                st.success("Đã gửi feedback. Cảm ơn bạn!")
         with st.container(horizontal=True, vertical_alignment="bottom"):
             with st.container(width="stretch", gap=None):
                 st.subheader("Gần đây", anchor="recent")
                 st.caption("Những feedback bạn vừa gửi")
-            expanded = s.get("all_feedback", False)
-            st.button("Thu gọn" if expanded else "Xem tất cả →", type="tertiary",
-                      on_click=s.update, kwargs={"all_feedback": not expanded})
-        for index, (module, message, age) in enumerate(s.recent if expanded else s.recent[:3]):
+            st.button(
+                "Xem tất cả →",
+                type="tertiary",
+                key="history_toggle",
+                on_click=go,
+                args=(PAGES[5],),
+            )
+        for index, item in enumerate(s.recent[:3]):
             if index % 3 == 0:
                 recent_cols = st.columns(3)
             with recent_cols[index % 3].container(border=True, key=f"recent_card_{index}"):
-                st.badge(module, color="green")
-                st.text(message)
-                st.caption(f":material/schedule: {age}")
+                st.badge(item["module"], color="green")
+                st.html(f'<p class="recent-message">{escape(item["message"])}</p>')
+                st.caption(f":material/schedule: {item['age']}")
+    st.stop()
+
+if page == PAGES[5]:
+    from app.my_feedback import render_my_feedback
+    render_my_feedback(go)
     st.stop()
 
 if page == PAGES[4]:
@@ -152,7 +179,7 @@ def reset_filters():
         s.pop(key, None)
 
 with st.container(border=True, horizontal=True, vertical_alignment="bottom"):
-    topic = st.selectbox("Chủ đề", ["Tất cả", "Lecturer", "Curriculum", "Facilities", "Other"], key="topic")
+    topic = st.selectbox("Chủ đề", ["Tất cả", *TOPIC_LABELS.values()], key="topic")
     sentiment = st.selectbox("Sentiment", ["Tất cả", "Positive", "Neutral", "Negative"], key="sentiment")
     period = st.selectbox("Kỳ", ["30 ngày gần nhất", "7 ngày gần nhất", "90 ngày gần nhất"], key="period")
     query = st.text_input("Tìm từ khoá", placeholder="Tìm từ khoá...", key="query").strip().casefold()

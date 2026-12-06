@@ -6,7 +6,7 @@ import unicodedata
 
 import streamlit as st
 
-from app.sample_data import KEYWORDS, PAGES
+from app.sample_data import KEYWORDS, PAGES, TOPIC_LABELS
 SCORES = {
     "nhiệt tình": 2, "gấp": -2, "hay": 2, "dễ hiểu": 2, "rõ ràng": 2, "khó hiểu": -2,
     "nhanh": 1, "ok": 1, "lag": -2, "yếu": -2, "useful": 2, "helpful": 2, "tốt": 2,
@@ -16,7 +16,7 @@ SCORES = {
 TOPIC_TERMS = {
     "Lecturer": ("mentor", "thầy", "cô", "giảng viên", "trợ giảng", "TA", "office hour"),
     "Curriculum": ("deadline", "bài tập", "project", "slide", "giáo trình", "nội dung"),
-    "Facilities": ("zoom", "wifi", "phòng lab", "phòng học", "cơ sở", "nền tảng"),
+    "Facility": ("zoom", "wifi", "phòng lab", "phòng học", "cơ sở", "nền tảng"),
 }
 def fold(word):
     decomposed = unicodedata.normalize("NFD", word.casefold().replace("đ", "d"))
@@ -103,7 +103,7 @@ def dashboard(rows, overview, go):
                 st.subheader("Chủ đề × Sentiment")
                 st.caption("Tỷ lệ sentiment theo từng chủ đề")
             mode = st.segmented_control("Tỷ lệ sentiment theo từng chủ đề", label_visibility="collapsed", options=["%", "Số lượng"], default="%", required=True)
-        groups = ["Lecturer", "Curriculum", "Facilities", "Other"]
+        groups = list(TOPIC_LABELS.values())
         matrix = [[sum(g in r[6].split(", ") and r[4] == k for r in rows) for k in SENTIMENTS] for g in groups]
         if mode == "%":
             matrix = [[67, 19, 14], [42, 17, 41], [51, 21, 28], [48, 34, 18]] if overview else [
