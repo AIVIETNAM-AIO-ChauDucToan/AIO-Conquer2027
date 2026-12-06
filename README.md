@@ -12,17 +12,20 @@ AIO-Conquer2027 is a demo project for a model built from scratch with NumPy. The
 
 # Setup
 
-Install [uv](https://docs.astral.sh/uv/). The Python projects target Python 3.14 and each has its own `uv.lock`. From the repository root:
+Install [uv](https://docs.astral.sh/uv/) and [just](https://just.systems/). From the repository root, run:
 
 ```sh
-uv sync --directory ai
-uv sync --directory backend
-uv sync --directory app
+just setup
+cp .env.example .env  # First setup only
+just db
+just migrate
+just migrate-status
+just api
 ```
 
-To start the API, run `uv run --directory backend fastapi dev` and open [the API docs](http://127.0.0.1:8000/docs). Only the health endpoint is implemented; PostgreSQL is not required to start the API yet.
+Once PostgreSQL is ready, `just migrate` creates the tables and seeds the default admin and user. Open the [API docs](http://127.0.0.1:8000/docs) after starting the API. Recipes load the root `.env` automatically. Existing shell variables take precedence.
 
-For a local database, run `cp .env.example .env` and `docker compose up -d`. See [db/README.md](db/README.md#setup) for details and [backend/README.md](backend/README.md#tests) for running the database tests.
+Run `just test`, `just lint`, or `just format` for backend development. Use `just db-down` to stop PostgreSQL. See the [migration instructions](backend/README.md#database-migrations) before rolling back with `just migrate-down`. Run `just` to list all commands.
 
 # Rules
 
