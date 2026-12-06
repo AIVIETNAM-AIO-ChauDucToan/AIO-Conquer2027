@@ -74,3 +74,60 @@
     .st-key-screen_picker>div {flex:0 0 auto}
     .st-key-screen_picker>div:has(.picker-label) {display:none}
 }
+
+.st-key-sentiment_body {display:grid;grid-template-columns:minmax(0, 1fr) minmax(0, 2.4fr);align-items:center;gap:clamp(12px, 2vw, 30px)}
+.st-key-sentiment_legend {gap:0}
+.st-key-sentiment_card .legend-row {padding:12px 0;border-bottom:1px solid #e4e7ec;display:grid;grid-template-columns:10px 1fr auto 4ch;align-items:center;gap:10px}
+.st-key-sentiment_card .legend-row small {color:#667085;text-align:right}
+.st-key-sentiment_card .legend-row i {height:8px;width:8px;border-radius:50%}
+.st-key-keyword_card .keyword {display:grid;grid-template-columns:6em 1fr 3ch;align-items:center;gap:8px}
+.st-key-kpi_0 .aio-kpi b,.st-key-kpi_1 .aio-kpi b {color:#107c3d}
+.st-key-kpi_2 .aio-kpi b {color:#b63737}
+.st-key-kpi_3 .aio-kpi b {color:#7a5bd0}
+.st-key-kpi_4 .aio-kpi b {color:#128c86}
+/* The four analysis panels share row tracks across the desktop dashboard. */
+.st-key-dashboard_grid {
+    display: grid;
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+    grid-auto-rows: 1fr;
+    align-items: stretch;
+}
+.st-key-dashboard_grid > * { min-width: 0; height: 100%; }
+
+@media (max-width: 760px) {
+    .st-key-dashboard_grid {
+        grid-template-columns: minmax(0, 1fr);
+        grid-auto-rows: auto;
+    }
+    .st-key-dashboard_grid > * { height: auto; }
+}
+.st-key-keyword_list { gap: 10px; padding-block: 8px; }
+.keyword > span { text-align: right; }
+.keyword > i, .keyword > i > i { display: block; height: 9px; border-radius: 3px; }
+.keyword > i { background: #fff1f1; }
+.keyword > i > i { background: #d94b4b; }
+:is(.st-key-keyword_header,.st-key-urgent_header) button { color: #12723e; padding: 0; min-height: auto; background: transparent; border: 0; }
+:is(.st-key-keyword_header,.st-key-urgent_header) button p { font-weight: 600; font-size: 13px; }
+:is(.st-key-keyword_header,.st-key-urgent_header) button span[translate="no"] { color: #667085; }
+
+.st-key-urgent_card { background:white; gap:0; }
+.st-key-urgent_header { padding-bottom:16px; }
+[class*="st-key-urgent_row_"] { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:12px; border-top:1px solid #e5e9ed; padding:10px 0; }
+[class*="st-key-urgent_row_"]:last-child { border-bottom:1px solid #e5e9ed; }
+.urgent-fields { display:grid; align-items:center; grid-template-columns:54px 60px minmax(0,1fr) 100px 42px; gap:16px; font-size:14px; }
+.urgent-fields b { font-size:12px; color:#475467; }
+.urgent-module { color:#12723e; background:#f2faf5; border:1px solid #afdcc0; border-radius:6px; padding:3px 8px; font-weight:600; }
+.urgent-preview { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.urgent-topic { display:inline-block; border-radius:20px; padding:4px 8px; font-size:12px; background:#eff2f6; color:#475467; }
+.urgent-topic[data-topic="Curriculum"] { background:#f4efff; color:#7148b8; }
+.urgent-topic[data-topic="Facilities"] { background:#fff6e6; color:#935800; }
+.urgent-fields strong { text-align:right; color:#c53c3c; }
+[class*="st-key-urgent_row_"] button p { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+@media(max-width:760px) {
+    .urgent-fields { grid-template-columns:auto auto 1fr auto; gap:6px; }
+    .urgent-preview { grid-column:1 / -1; grid-row:2; white-space:normal; }
+}
+
+:is(.st-key-topic_header,.st-key-trend_header) { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; }
+.urgent-module { justify-self:start; }
+.urgent-topic + .urgent-topic { margin-top:2px; }

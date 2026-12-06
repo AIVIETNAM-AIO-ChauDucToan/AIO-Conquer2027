@@ -151,8 +151,7 @@ export_slot.download_button("Xuất báo cáo" if page == PAGES[2] else "Xuất 
                             "aio-feedback.csv", "text/csv", type="primary", icon=":material/download:")
 if page == PAGES[2]:
     from app.dashboard import dashboard
-    dashboard(rows, len(rows) == len(ROWS) and s.records == ROWS and period == "30 ngày gần nhất"
-              and not query and topic == sentiment == s.scope == "Tất cả", go)
+    dashboard(rows, False, go)
 else:
     from app.feedback import feedback
     feedback(rows)
