@@ -70,11 +70,6 @@ if page != PAGES[0]:
         with st.container(key="rail_footer"):
             nav("Đăng xuất", PAGES[0], "logout")
 
-with st.container(horizontal=True, vertical_alignment="center", key="screen_picker"):
-    st.html('<span class="picker-label">5 màn hình chính</span>', width="content")
-    for number, name in enumerate(PAGES, 1):
-        st.button(f"{number:02}　{name}", key=f"screen{number}", type="primary" if page == name else "secondary", on_click=go, args=(name,))
-
 if page == PAGES[0]:
     art, form = st.columns(2, vertical_alignment="center")
     with art.container(border=True, key="login_art"):
@@ -129,7 +124,7 @@ if page == PAGES[4]:
 header, actions = st.columns([3, 2], vertical_alignment="center")
 header.title(page)
 header.caption(f"Đang xem: {s.scope} · 3.245 feedback · cập nhật lúc {s.updated}")
-with actions.container(horizontal=True):
+with actions.container(horizontal=True, horizontal_alignment="right"):
     if page == PAGES[2]:
         st.button("Làm mới", icon=":material/refresh:", on_click=lambda: s.update(updated=datetime.now().strftime("%H:%M")))
     export_slot = st.empty()

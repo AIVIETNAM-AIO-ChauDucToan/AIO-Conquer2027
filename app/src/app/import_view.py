@@ -13,7 +13,8 @@ def render_import():
     title, action = st.columns([3, 1], vertical_alignment="center")
     title.title("Import / Phân tích nhanh")
     title.caption("Đưa dữ liệu feedback bên ngoài vào hệ thống để phân tích.")
-    action.download_button("Tải file mẫu", sample, "feedback_mau.csv", "text/csv")
+    with action.container(horizontal=True, horizontal_alignment="right"):
+        st.download_button("Tải file mẫu", sample, "feedback_mau.csv", "text/csv")
     step = s.get("import_step", 1)
     steps = [("Nhập dữ liệu", "Chọn nguồn dữ liệu"), ("Kiểm tra", "Xác nhận nội dung"), ("Lưu kết quả", "Hoàn tất import")]
     with st.container(key="import_steps", horizontal=True):
