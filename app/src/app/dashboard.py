@@ -1,12 +1,14 @@
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import timedelta
 from html import escape
 import re
 import unicodedata
 
 import streamlit as st
 
-from app.sample_data import KEYWORDS, PAGES, TOPIC_LABELS
+from app.admin_filters import record_date
+from app.navigation import FEEDBACK_DETAIL
+from app.sample_data import KEYWORDS, TOPIC_LABELS
 SCORES = {
     "nhiệt tình": 2, "gấp": -2, "hay": 2, "dễ hiểu": 2, "rõ ràng": 2, "khó hiểu": -2,
     "nhanh": 1, "ok": 1, "lag": -2, "yếu": -2, "useful": 2, "helpful": 2, "tốt": 2,
@@ -47,15 +49,8 @@ def negative_keywords(rows):
 def negative_trend(rows, unit):
     totals, negatives = Counter(), Counter()
     for row in rows:
-        stamp = str(row[1])
-        for value, pattern in ((stamp, "%d/%m/%Y %H:%M"), (stamp, "%Y-%m-%d"),
-                               (f"{datetime.now().year} {stamp}", "%Y %d/%m · %H:%M")):
-            try:
-                date = datetime.strptime(value, pattern).date()
-                break
-            except ValueError:
-                continue
-        else:
+        date = record_date(row[1])
+        if date is None:
             continue
         period = date - timedelta(days=date.weekday()) if unit == "Tuần" else date.replace(day=1)
         totals[period] += 1
@@ -65,17 +60,17 @@ def negative_trend(rows, unit):
             [round(100 * negatives[date] / totals[date], 1) for date in periods])
 
 
-def dashboard(rows, overview, go):
-    counts = [1882, 649, 714] if overview else [sum(r[4] == name for r in rows) for name in SENTIMENTS]
-    total = sum(counts) if overview else len(rows)
+def dashboard(rows, go):
+    counts = [sum(r[4] == name for r in rows) for name in SENTIMENTS]
+    total = len(rows)
     pct = lambda n: f"{100 * n / total:.0f}%" if total else "0%"
-    complaints = Counter(r[6] for r in rows if r[4] == "Negative")
+    complaints = Counter(topic for r in rows if r[4] == "Negative" for topic in r[6].split(", "))
     cards = [
-        ("Tổng feedback", "3.245" if overview else str(total), "+120 · so với kỳ trước" if overview else ""),
-        ("Positive", pct(counts[0]), "+4,2% · 1.882 feedback" if overview else str(counts[0])),
-        ("Negative", pct(counts[2]), "+1,8% · 714 feedback" if overview else str(counts[2])),
-        ("Phàn nàn nhiều nhất", "Curriculum" if overview else next(iter(dict(complaints.most_common())), "—"), "41% là negative" if overview else ""),
-        ("Câu có tiếng Anh", "34%" if overview else pct(sum(bool(r[7]) for r in rows)), "+2,1% · 1.103 feedback" if overview else ""),
+        ("Tổng feedback", str(total), ""),
+        ("Positive", pct(counts[0]), str(counts[0])),
+        ("Negative", pct(counts[2]), str(counts[2])),
+        ("Phàn nàn nhiều nhất", next(iter(dict(complaints.most_common(1))), "—"), ""),
+        ("Câu có tiếng Anh", pct(sum(bool(r[7]) for r in rows)), ""),
     ]
     for i, (col, (label, value, note)) in enumerate(zip(st.columns(5), cards)):
         with col.container(border=True, key=f"kpi_{i}"):
@@ -106,10 +101,8 @@ def dashboard(rows, overview, go):
         groups = list(TOPIC_LABELS.values())
         matrix = [[sum(g in r[6].split(", ") and r[4] == k for r in rows) for k in SENTIMENTS] for g in groups]
         if mode == "%":
-            matrix = [[67, 19, 14], [42, 17, 41], [51, 21, 28], [48, 34, 18]] if overview else [
+            matrix = [
                 [round(100*v/sum(row)) if sum(row) else 0 for v in row] for row in matrix]
-        elif overview:
-            st.caption("Số lượng trong các dòng mẫu")
         chart("Chủ đề × Sentiment", {"grid": {"left": 82, "right": 16, "top": 10, "bottom": 38}, "legend": {"bottom": 0},
               "xAxis": {"type": "value", "show": False}, "yAxis": {"type": "category", "inverse": True, "data": ["Giảng viên", "Nội dung", "Cơ sở", "Khác"]},
               "series": [{"name": k, "type": "bar", "stack": "all", "barMaxWidth": 22, "label": {"show": mode == "%", "position": "inside", "formatter": "{c}%"}, "data": [{"value": row[i], "label": {"show": mode == "%" and row[i] > 0}} for row in matrix]} for i,k in enumerate(SENTIMENTS)]})
@@ -145,7 +138,7 @@ def dashboard(rows, overview, go):
                 icon=":material/chevron_right:",
                 icon_position="right",
                 on_click=go,
-                args=(PAGES[3],),
+                args=(FEEDBACK_DETAIL,),
             )
         keywords = negative_keywords(rows)
         with st.container(key="keyword_list"):
@@ -162,7 +155,7 @@ def dashboard(rows, overview, go):
                     st.subheader(":red[:material/error:] Cần xử lý gấp")
                     st.caption("Feedback có điểm sentiment thấp nhất")
                 st.button("Xem tất cả", type="tertiary", icon=":material/arrow_forward:",
-                          icon_position="right", on_click=go, args=(PAGES[3],))
+                          icon_position="right", on_click=open_urgent, args=(go,))
             urgent = sorted((r for r in rows if r[4] == "Negative"), key=lambda r: (r[5] is None, r[5]))[:5]
             if not urgent:
                 st.caption("Không có feedback negative trong kỳ này.")
@@ -182,4 +175,9 @@ def dashboard(rows, overview, go):
 
 def open_feedback(identifier, go):
     st.session_state.selected = identifier
-    go(PAGES[3])
+    go(FEEDBACK_DETAIL)
+
+
+def open_urgent(go):
+    st.session_state.urgent_only = True
+    go(FEEDBACK_DETAIL)

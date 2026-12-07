@@ -1,7 +1,6 @@
 import csv
 import io
 
-PAGES = ["Đăng nhập", "Gửi feedback", "Dashboard", "Feedback chi tiết", "Import dữ liệu", "Feedback của tôi"]
 MODULES = {"Chung": "Về AIO nói chung", "M01": "Python cơ bản", "M02": "Toán cho AI", "M03": "Machine Learning"}
 TOPICS = ("lecturer", "curriculum", "facility", "others")
 TOPIC_LABELS = {

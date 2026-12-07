@@ -4,8 +4,9 @@ import httpx
 
 
 def sign_in(app, role):
-    username = f"{role}@example.com"
-    app.text_input(key="username").set_value(username)
+    email = f"{role}@example.com"
+    username = "Test Student" if role == "user" else "Test Admin"
+    app.text_input(key="login_email").set_value(email)
     app.text_input(key="login_password").set_value("test-password")
     response = httpx.Response(
         200,
@@ -14,7 +15,7 @@ def sign_in(app, role):
     )
     with patch("httpx.get", return_value=response) as authenticate:
         next(button for button in app.button if button.label == "Đăng nhập").click().run()
-    assert authenticate.call_args.kwargs["auth"] == (username, "test-password")
+    assert authenticate.call_args.kwargs["auth"] == (email, "test-password")
     assert not any(button.key == "switch_account" for button in app.button)
     role_label = "Student" if role == "user" else "Admin"
     assert any(

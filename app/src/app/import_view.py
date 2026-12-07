@@ -5,7 +5,8 @@ from html import escape
 
 import streamlit as st
 
-from app.sample_data import COLUMNS, MODULES, PAGES, ROWS, csv_bytes
+from app.navigation import DASHBOARD, FEEDBACK_DETAIL
+from app.sample_data import COLUMNS, MODULES, ROWS, csv_bytes
 
 
 def _count(value):
@@ -120,9 +121,9 @@ def _render_complete(s):
             with st.container(horizontal=True, width="content"):
                 if s.save_import:
                     st.button("Xem Feedback chi tiết", icon=":material/forum:",
-                              on_click=lambda: s.update(page=PAGES[3], import_step=1))
+                              on_click=lambda: s.update(page=FEEDBACK_DETAIL, import_step=1))
                     st.button("Xem Dashboard", icon=":material/dashboard:", type="primary",
-                              on_click=lambda: s.update(page=PAGES[2], import_step=1))
+                              on_click=lambda: s.update(page=DASHBOARD, import_step=1))
                 elif st.button("Lưu vào hệ thống", icon=":material/save:", type="primary"):
                     s.records.extend(s.preview)
                     s.save_import = True

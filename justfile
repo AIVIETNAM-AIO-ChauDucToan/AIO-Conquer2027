@@ -54,6 +54,11 @@ migrate-down target="-1":
 test *args:
     @"{{uv}}" run --locked --directory backend pytest "$@"
 
+# Run Streamlit tests with optional unittest discovery arguments.
+[positional-arguments]
+test-ui *args:
+    @"{{uv}}" run --locked --directory app python -m unittest discover -s tests "$@"
+
 # Check backend lint and formatting.
 lint:
     @"{{uv}}" run --locked --directory backend ruff check src tests alembic

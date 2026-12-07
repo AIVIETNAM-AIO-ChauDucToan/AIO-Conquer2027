@@ -29,7 +29,7 @@ def render_login(brand, sign_in):
                 st.html('<p class="login-subtitle">Sử dụng tài khoản AIO của bạn để tiếp tục.</p>')
                 with st.form("login", border=False):
                     st.text_input(
-                        "Tên đăng nhập", value=st.session_state.get("remembered_email", ""), key="username",
+                        "Email", value=st.session_state.get("remembered_email", ""), key="login_email",
                         placeholder="Nhập email AIO của bạn", autocomplete="username", icon=":material/person:",
                     )
                     st.text_input(

@@ -337,7 +337,7 @@ def feedback(rows, reset_filters=None):
             horizontal_alignment="distribute",
             key="fb_table_toolbar",
         ):
-            urgent_only = st.checkbox("Chỉ hiện cần xử lý gấp", key="urgent_only")
+            st.checkbox("Chỉ hiện cần xử lý gấp", key="urgent_only")
             order = st.selectbox(
                 "Sắp xếp",
                 ["Mới nhất", "Điểm thấp nhất", "Điểm cao nhất"],
@@ -347,7 +347,7 @@ def feedback(rows, reset_filters=None):
                 width=210,
             )
 
-        filtered = [r for r in rows if r[4] == "Negative"] if urgent_only else list(rows)
+        filtered = list(rows)
         if order == "Điểm thấp nhất":
             filtered.sort(key=lambda r: r[5] if isinstance(r[5], (int, float)) else 100)
         elif order == "Điểm cao nhất":
@@ -416,6 +416,6 @@ def feedback(rows, reset_filters=None):
 
     selected_id = s.get("selected")
     if selected_id:
-        selected_row = next((r for r in s.records if r[0] == selected_id), None)
+        selected_row = next((r for r in rows if r[0] == selected_id), None)
         if selected_row:
             _detail_drawer(selected_row)

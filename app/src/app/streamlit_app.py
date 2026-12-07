@@ -2,59 +2,51 @@ from datetime import datetime
 from html import escape
 from pathlib import Path
 
-import os
-
-import httpx
 import streamlit as st
 
-from app.sample_data import COLUMNS, KEYWORDS, MODULES, PAGES, RECENT, ROWS, TOPIC_HINTS, TOPIC_LABELS, csv_bytes
+from app.admin_filters import PERIODS, filter_records, sample_records
+from app.auth_client import SignInError, authenticate
+from app.feedback_time import age_label, elapsed_since, initialize_recent, utc_now
+from app.navigation import DASHBOARD, FEEDBACK_DETAIL, IMPORT_DATA, LOGIN, MY_FEEDBACK, ROLE_MENUS, SUBMIT_FEEDBACK
+from app.sample_data import COLUMNS, MODULES, RECENT, ROWS, TOPIC_HINTS, TOPIC_LABELS, csv_bytes
 
 SHOW_ADMIN_SIDEBAR_ACTIONS = False
 
 st.set_page_config(page_title="AIO · Student Feedback Analyser", page_icon=":material/forum:", layout="wide", initial_sidebar_state=252)
 st.html(Path(__file__).with_name("theme.css"))
 s = st.session_state
-s.setdefault("page", PAGES[0])
-s.setdefault("recent", [item.copy() for item in RECENT])
+s.setdefault("page", LOGIN)
+initialize_recent(s)
 s.setdefault("next_fb_id", len(RECENT) + 1)
-s.setdefault("records", [r.copy() for r in ROWS])
+if "records" not in s:
+    s.records = sample_records(ROWS)
 s.setdefault("updated", "09:20")
 s.setdefault("selected", None)
 s.setdefault("scope", "Tất cả")
 
 
 def go(page):
-    if page != PAGES[3]:
+    if page != FEEDBACK_DETAIL:
         s.selected = None
         s.fb_editing = False
     s.page = page
 
 
 def sign_in():
-    username = s.username.strip()
+    email = s.login_email.strip()
     password = s.pop("login_password", "")
-    if not username or not password:
-        s.login_error = "Vui lòng nhập tên đăng nhập và mật khẩu."
+    if not email or not password:
+        s.login_error = "Vui lòng nhập email và mật khẩu."
         return
     try:
-        response = httpx.get(
-            os.getenv("API_BASE_URL", "http://127.0.0.1:8000").rstrip("/") + "/auth/me",
-            auth=(username, password), timeout=5,
-        )
-        if response.status_code in (401, 403):
-            s.login_error = "Tên đăng nhập hoặc mật khẩu không đúng."
-            return
-        response.raise_for_status()
-        account = response.json()["data"]
-        if account["role"] not in ("user", "admin") or not isinstance(account["username"], str):
-            raise ValueError("Invalid account")
-    except (httpx.HTTPError, KeyError, TypeError, ValueError):
-        s.login_error = "Không thể xác thực tài khoản. Vui lòng thử lại."
+        account = authenticate(email, password)
+    except SignInError as exc:
+        s.login_error = str(exc)
         return
-    remembered_email = username if s.remember_login else ""
+    remembered_email = email if s.remember_login else ""
     s.clear()
     s.remembered_email = remembered_email
-    s.account = {"username": account["username"], "role": account["role"]}
+    s.account = account
 
 
 def sign_out():
@@ -75,8 +67,7 @@ def send_feedback():
             "id": f"fb-{s.next_fb_id}",
             "module": s.course,
             "message": s.message.strip(),
-            "age": "Vừa xong",
-            "hours_ago": 0,
+            "created_at": utc_now(),
             "edited": False,
         },
     )
@@ -98,13 +89,11 @@ def user_initials(name):
 
 account = s.get("account") or {}
 student = account.get("role") == "user"
-allowed = (PAGES[1], PAGES[5]) if student else (PAGES[2], PAGES[3], PAGES[4])
-if account.get("role") not in ("user", "admin"):
-    s.page = PAGES[0]
-elif s.page not in allowed:
-    s.page = allowed[0]
+menu = ROLE_MENUS.get(account.get("role"), {})
+if s.page not in menu:
+    s.page = next(iter(menu), LOGIN)
 page = s.page
-if page != PAGES[0]:
+if page != LOGIN:
     with st.sidebar, st.container(key="side_rail", gap=None):
         brand()
         display_name = account["username"]
@@ -116,40 +105,27 @@ if page != PAGES[0]:
         )
         st.html('<div class="rail-label">MENU</div>')
         with st.container(key="rail_menu", gap=None):
-            if student:
-                nav("Gửi feedback", PAGES[1], "send")
-                nav("Feedback của tôi", PAGES[5], "forum")
-            else:
-                for label, target, icon in [("Dashboard", PAGES[2], "dashboard"), ("Feedback chi tiết", PAGES[3], "forum"),
-                                            ("Import / Phân tích nhanh", PAGES[4], "upload_file")]:
-                    nav(label, target, icon)
-                if SHOW_ADMIN_SIDEBAR_ACTIONS:
-                    st.download_button("Xuất báo cáo", csv_bytes(COLUMNS, s.records), "feedback.csv", "text/csv",
-                                       icon=":material/download:", type="tertiary", width="stretch")
-                    with st.popover("Quản lý", icon=":material/settings:", type="tertiary", width="stretch"):
-                        st.checkbox("Hiện cảnh báo feedback cần xử lý gấp", value=True, key="alerts", persist_state="session")
+            for target, (label, icon) in menu.items():
+                nav(label, target, icon)
+            if not student and SHOW_ADMIN_SIDEBAR_ACTIONS:
+                sidebar_export = st.empty()
+                with st.popover("Quản lý", icon=":material/settings:", type="tertiary", width="stretch"):
+                    st.checkbox("Hiện cảnh báo feedback cần xử lý gấp", value=True, key="alerts", persist_state="session")
         if not student:
             with st.container(key="rail_scope", gap=None):
                 st.html('<div class="rail-label">PHẠM VI</div>')
                 st.selectbox("Tất cả dữ liệu", ["Tất cả", *MODULES], key="scope", persist_state="session")
-                counts = {"Chung": 426, "M01": 245, "M02": 189, "M03": 312}
-                total = "3.245" if s.scope == "Tất cả" else str(counts[s.scope])
-                st.html(f'<small class="rail-total">{total} feedback</small>')
-                lines = "".join(
-                    f'<li><i style="background:{color}"></i>{module if module == "Chung" else module + " · " + MODULES[module]}<b>{count}</b></li>'
-                    for (module, count), color in zip(counts.items(), ["#139b4a", "#2878d0", "#7a5bd0", "#ca8520"])
-                )
-                st.html(f'<ul class="rail-scopes">{lines}</ul>')
+                rail_counts = st.empty()
         with st.container(key="rail_footer"):
             st.button("Đăng xuất", icon=":material/logout:", on_click=sign_out, width="stretch", type="tertiary")
 
-if page == PAGES[0]:
+if page == LOGIN:
     from app.login import render_login
 
     render_login(brand, sign_in)
     st.stop()
 
-if page == PAGES[1]:
+if page == SUBMIT_FEEDBACK:
     with st.container(key="submit_page"):
         with st.container(horizontal=True, vertical_alignment="center"):
             st.title(page, width="stretch")
@@ -179,35 +155,47 @@ if page == PAGES[1]:
                 type="tertiary",
                 key="history_toggle",
                 on_click=go,
-                args=(PAGES[5],),
+                args=(MY_FEEDBACK,),
             )
+        now = utc_now()
         for index, item in enumerate(s.recent[:3]):
             if index % 3 == 0:
                 recent_cols = st.columns(3)
             with recent_cols[index % 3].container(border=True, key=f"recent_card_{index}"):
                 st.badge(item["module"], color="green")
                 st.html(f'<p class="recent-message">{escape(item["message"])}</p>')
-                st.caption(f":material/schedule: {item['age']}")
+                st.caption(f":material/schedule: {age_label(elapsed_since(item, now))}")
     st.stop()
 
-if page == PAGES[5]:
+if page == MY_FEEDBACK:
     from app.my_feedback import render_my_feedback
     render_my_feedback(go)
     st.stop()
 
-if page == PAGES[4]:
+def render_scope_counts(rows):
+    if SHOW_ADMIN_SIDEBAR_ACTIONS:
+        sidebar_export.download_button("Xuất báo cáo", csv_bytes(COLUMNS, rows), "feedback.csv", "text/csv",
+                                       icon=":material/download:", type="tertiary", width="stretch")
+    counts = {module: sum(row[2] == module for row in rows) for module in MODULES}
+    with rail_counts.container():
+        st.html(f'<small class="rail-total">{len(rows)} feedback</small>')
+        lines = "".join(
+            f'<li><i style="background:{color}"></i>{module if module == "Chung" else module + " · " + MODULES[module]}<b>{count}</b></li>'
+            for (module, count), color in zip(counts.items(), ["#139b4a", "#2878d0", "#7a5bd0", "#ca8520"])
+        )
+        st.html(f'<ul class="rail-scopes">{lines}</ul>')
+
+if page == IMPORT_DATA:
     from app.import_view import render_import
+    render_scope_counts([r for r in s.records if s.scope in ("Tất cả", r[2])])
     render_import()
     st.stop()
 
 header, actions = st.columns([3, 2], vertical_alignment="center")
 header.title(page)
-if page == PAGES[2]:
-    header.caption(f"Đang xem: {s.scope} · 3.245 feedback · cập nhật lúc {s.updated}")
-else:
-    header.caption(f"Đang xem: **{s.scope}** · {len(s.records)} feedback")
+header_count = header.empty()
 with actions.container(horizontal=True, horizontal_alignment="right"):
-    if page == PAGES[2]:
+    if page == DASHBOARD:
         st.button("Làm mới", icon=":material/refresh:", on_click=lambda: s.update(updated=datetime.now().strftime("%H:%M")))
     export_slot = st.empty()
 
@@ -215,15 +203,13 @@ def reset_filters():
     for key in ["topic", "sentiment", "query", "period", "fb_topic", "fb_sentiment", "fb_query", "fb_period", "scope", "urgent_only", "fb_page"]:
         s.pop(key, None)
 
-if page == PAGES[2]:
+if page == DASHBOARD:
     with st.container(border=True, horizontal=True, vertical_alignment="bottom"):
-        topic = st.selectbox("Chủ đề", ["Tất cả", *TOPIC_LABELS.values()], key="topic")
-        sentiment = st.selectbox("Sentiment", ["Tất cả", "Positive", "Neutral", "Negative"], key="sentiment")
-        period = st.selectbox("Kỳ", ["30 ngày gần nhất", "7 ngày gần nhất", "90 ngày gần nhất"], key="period")
-        query = st.text_input("Tìm từ khoá", placeholder="Tìm từ khoá...", key="query").strip().casefold()
+        topic = st.selectbox("Chủ đề", ["Tất cả", *TOPIC_LABELS.values()], key="topic", persist_state="session")
+        sentiment = st.selectbox("Sentiment", ["Tất cả", "Positive", "Neutral", "Negative"], key="sentiment", persist_state="session")
+        period = st.selectbox("Kỳ", list(PERIODS), key="period", persist_state="session")
+        query = st.text_input("Tìm từ khoá", placeholder="Tìm từ khoá...", key="query", persist_state="session").strip().casefold()
         st.button("Xoá lọc", on_click=reset_filters)
-    rows = [r for r in s.records if s.scope in ("Tất cả", r[2]) and sentiment in ("Tất cả", r[4])
-            and topic in ("Tất cả", r[6]) and (not query or query in " ".join(map(str, r)).casefold())]
 else:
     with st.container(border=True, horizontal=True, vertical_alignment="center", key="fb_filter_bar"):
         st.markdown(":material/filter_alt: **Bộ lọc**", width="content")
@@ -232,7 +218,7 @@ else:
             ["Tất cả", *TOPIC_LABELS.values()],
             format_func=lambda v: f"Chủ đề: {v}",
             label_visibility="collapsed",
-            key="fb_topic",
+            key="topic", persist_state="session",
             width=165,
         )
         sentiment = st.selectbox(
@@ -240,14 +226,14 @@ else:
             ["Tất cả", "Positive", "Neutral", "Negative"],
             format_func=lambda v: f"Sentiment: {v}",
             label_visibility="collapsed",
-            key="fb_sentiment",
+            key="sentiment", persist_state="session",
             width=185,
         )
         period = st.selectbox(
             "Kỳ",
-            ["30 ngày gần nhất", "7 ngày gần nhất", "90 ngày gần nhất"],
+            list(PERIODS),
             label_visibility="collapsed",
-            key="fb_period",
+            key="period", persist_state="session",
             width=165,
         )
         query = st.text_input(
@@ -255,27 +241,32 @@ else:
             placeholder="Tìm trong feedback...",
             icon=":material/search:",
             label_visibility="collapsed",
-            key="fb_query",
+            key="query", persist_state="session",
         ).strip().casefold()
-        rows = [r for r in s.records if s.scope in ("Tất cả", r[2]) and sentiment in ("Tất cả", r[4])
-                and topic in ("Tất cả", r[6]) and (not query or query in " ".join(map(str, r)).casefold())]
-        display_count = sum(r[4] == "Negative" for r in rows) if s.get("urgent_only") else len(rows)
-        st.caption(f"{display_count} kết quả", width="content")
-        if topic != "Tất cả" or sentiment != "Tất cả" or query or s.scope != "Tất cả" or s.get("urgent_only"):
+        result_count = st.empty()
+        if period != next(iter(PERIODS)) or topic != "Tất cả" or sentiment != "Tất cả" or query or s.scope != "Tất cả" or s.get("urgent_only"):
             st.button("Xoá lọc", key="fb_reset_filters", type="tertiary", on_click=reset_filters)
 
-export_rows = [r for r in rows if r[4] == "Negative"] if (page == PAGES[3] and s.get("urgent_only")) else rows
+rows = filter_records(s.records, period, s.scope, topic, sentiment, query,
+                      urgent=page == FEEDBACK_DETAIL and s.get("urgent_only", False))
+render_scope_counts(rows)
+caption = f"Đang xem: {s.scope} · {len(rows)} feedback"
+if page == DASHBOARD:
+    caption += f" · cập nhật lúc {s.updated}"
+else:
+    result_count.caption(f"{len(rows)} kết quả", width="content")
+header_count.caption(caption)
 export_slot.download_button(
-    "Xuất báo cáo" if page == PAGES[2] else "Xuất CSV",
-    csv_bytes(COLUMNS, export_rows),
+    "Xuất báo cáo" if page == DASHBOARD else "Xuất CSV",
+    csv_bytes(COLUMNS, rows),
     "aio-feedback.csv",
     "text/csv",
-    type="primary" if page == PAGES[2] else "secondary",
+    type="primary" if page == DASHBOARD else "secondary",
     icon=":material/download:",
 )
-if page == PAGES[2]:
+if page == DASHBOARD:
     from app.dashboard import dashboard
-    dashboard(rows, False, go)
+    dashboard(rows, go)
 else:
     from app.feedback import feedback
     feedback(rows, reset_filters=reset_filters)

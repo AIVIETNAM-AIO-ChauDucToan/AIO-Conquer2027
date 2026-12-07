@@ -2,7 +2,9 @@ from html import escape
 
 import streamlit as st
 
-from app.sample_data import MODULES, PAGES
+from app.feedback_time import age_label, elapsed_since, remaining_hours, utc_now
+from app.navigation import SUBMIT_FEEDBACK
+from app.sample_data import MODULES
 
 MODULE_ORDER = ["M01", "Chung", "M02", "M03"]
 
@@ -21,23 +23,35 @@ def _start_edit(item):
     s[f"edit_msg_{item['id']}"] = item["message"]
 
 
+def _editable_item(item_id):
+    s = st.session_state
+    item = next((item for item in s.recent if item["id"] == item_id), None)
+    if item is not None and remaining_hours(elapsed_since(item, utc_now())):
+        return item
+    s.editing_fb = None
+    s.deleting_fb = None
+    s.my_fb_warning = "Góp ý này không còn có thể chỉnh sửa hoặc xoá."
+    return None
+
+
 def _save_edit(item_id):
     s = st.session_state
-    new_module = s[f"edit_mod_{item_id}"]
-    new_message = s[f"edit_msg_{item_id}"].strip()
-    for item in s.recent:
-        if item["id"] == item_id:
-            item["module"] = new_module
-            item["message"] = new_message
-            item["edited"] = True
-            break
+    item = _editable_item(item_id)
+    if item is None:
+        return
+    item["module"] = s[f"edit_mod_{item_id}"]
+    item["message"] = s[f"edit_msg_{item_id}"].strip()
+    item["edited"] = True
     s.editing_fb = None
     s.my_fb_notice = ("Đã cập nhật góp ý.", "Nội dung góp ý mới của bạn đã được lưu ẩn danh.")
 
 
 def _confirm_delete(item_id):
     s = st.session_state
-    s.recent = [item for item in s.recent if item["id"] != item_id]
+    item = _editable_item(item_id)
+    if item is None:
+        return
+    s.recent.remove(item)
     s.deleting_fb = None
     if s.get("editing_fb") == item_id:
         s.editing_fb = None
@@ -63,9 +77,12 @@ def render_my_feedback(go):
                 icon=":material/add:",
                 type="primary",
                 on_click=go,
-                args=(PAGES[1],),
+                args=(SUBMIT_FEEDBACK,),
             )
 
+        warning = s.pop("my_fb_warning", None)
+        if warning:
+            st.warning(warning)
         notice = s.pop("my_fb_notice", None)
         if notice:
             st.success(notice[1], title=notice[0], icon=":material/check_circle:")
@@ -113,27 +130,28 @@ def render_my_feedback(go):
                         icon=":material/send:",
                         type="primary",
                         on_click=go,
-                        args=(PAGES[1],),
+                        args=(SUBMIT_FEEDBACK,),
                     )
             return
 
+        now = utc_now()
         for item in items:
             item_id = item["id"]
-            editable = item["hours_ago"] < 24
-            remaining = max(1, 24 - item["hours_ago"])
+            elapsed = elapsed_since(item, now)
+            remaining = remaining_hours(elapsed)
             with st.container(border=True, key=f"my_fb_card_{item_id}"):
                 with st.container(horizontal=True, vertical_alignment="center", key=f"my_fb_top_{item_id}"):
                     with st.container(horizontal=True, vertical_alignment="center", width="stretch"):
                         st.badge(item["module"], color="green")
                         if item.get("edited"):
                             st.badge("Đã sửa", color="gray")
-                        st.caption(f":material/schedule: {item['age']}")
-                    if editable:
+                        st.caption(f":material/schedule: {age_label(elapsed)}")
+                    if remaining:
                         st.badge(f"Còn {remaining} giờ để sửa", color="green", icon=":material/edit_note:")
                     else:
                         st.badge("Đã khoá", color="gray", icon=":material/lock:")
 
-                if s.get("editing_fb") == item_id:
+                if remaining and s.get("editing_fb") == item_id:
                     st.selectbox(
                         "Phạm vi *",
                         MODULE_ORDER,
@@ -164,7 +182,7 @@ def render_my_feedback(go):
                         )
                 else:
                     st.html(f'<p class="my-fb-body">{escape(item["message"])}</p>')
-                    if editable:
+                    if remaining:
                         if s.get("deleting_fb") == item_id:
                             with st.container(horizontal=True, vertical_alignment="center", key=f"my_fb_confirm_{item_id}"):
                                 st.caption(":material/warning: Bạn chắc chắn muốn xoá góp ý này?", width="stretch")

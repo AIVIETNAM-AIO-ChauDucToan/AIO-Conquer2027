@@ -34,6 +34,7 @@ The first setup needs an internet connection. `just run` starts PostgreSQL, appl
 | `just db` / `just db-down` | Start or stop local PostgreSQL via Docker Compose |
 | `just migrate` / `just migrate-status` | Apply pending Alembic migrations or check the current revision |
 | `just test` / `just lint` / `just format` | Run backend tests, lint checks, or formatting |
+| `just test-ui` | Run the Streamlit test suite, or use `just test-ui -p 'test_login.py'` for login tests only |
 
 Recipes load the root `.env` automatically; existing shell variables take precedence. Setup uses the uv version in `.uv-version` (downloading uv into `.tools/uv/` if needed), and each module pins Python in `.python-version` and its dependencies in `uv.lock`. See the [migration instructions](backend/README.md#database-migrations) before rolling back with `just migrate-down`.
 
