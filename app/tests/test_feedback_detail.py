@@ -1,6 +1,7 @@
 from pathlib import Path
 import unittest
 
+from login_helper import sign_in
 from streamlit.testing.v1 import AppTest
 
 
@@ -8,6 +9,7 @@ class FeedbackDetailTest(unittest.TestCase):
     def _open_feedback_page(self):
         path = Path(__file__).parents[1] / "src/app/streamlit_app.py"
         app = AppTest.from_file(str(path)).run()
+        sign_in(app, "admin")
         app.button(key="nav_Feedback chi tiết").click().run()
         return app
 
@@ -48,6 +50,7 @@ class FeedbackDetailTest(unittest.TestCase):
     def test_dashboard_urgent_row_opens_detail_drawer(self):
         path = Path(__file__).parents[1] / "src/app/streamlit_app.py"
         app = AppTest.from_file(str(path)).run()
+        sign_in(app, "admin")
         app.button(key="inspect_#C21B").click().run()
         self.assertEqual(app.session_state["page"], "Feedback chi tiết")
         self.assertEqual(app.session_state["selected"], "#C21B")

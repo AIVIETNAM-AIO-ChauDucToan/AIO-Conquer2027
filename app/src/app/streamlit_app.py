@@ -2,6 +2,9 @@ from datetime import datetime
 from html import escape
 from pathlib import Path
 
+import os
+
+import httpx
 import streamlit as st
 
 from app.sample_data import COLUMNS, KEYWORDS, MODULES, PAGES, RECENT, ROWS, TOPIC_HINTS, TOPIC_LABELS, csv_bytes
@@ -11,7 +14,7 @@ SHOW_ADMIN_SIDEBAR_ACTIONS = False
 st.set_page_config(page_title="AIO · Student Feedback Analyser", page_icon=":material/forum:", layout="wide", initial_sidebar_state=252)
 st.html(Path(__file__).with_name("theme.css"))
 s = st.session_state
-s.setdefault("page", PAGES[2])
+s.setdefault("page", PAGES[0])
 s.setdefault("recent", [item.copy() for item in RECENT])
 s.setdefault("next_fb_id", len(RECENT) + 1)
 s.setdefault("records", [r.copy() for r in ROWS])
@@ -28,7 +31,32 @@ def go(page):
 
 
 def sign_in():
-    go(PAGES[1] if s.username.strip().lower().startswith("an") else PAGES[2])
+    username = s.username.strip()
+    password = s.pop("login_password", "")
+    if not username or not password:
+        s.login_error = "Vui lòng nhập tên đăng nhập và mật khẩu."
+        return
+    try:
+        response = httpx.get(
+            os.getenv("API_BASE_URL", "http://127.0.0.1:8000").rstrip("/") + "/auth/me",
+            auth=(username, password), timeout=5,
+        )
+        if response.status_code in (401, 403):
+            s.login_error = "Tên đăng nhập hoặc mật khẩu không đúng."
+            return
+        response.raise_for_status()
+        account = response.json()["data"]
+        if account["role"] not in ("user", "admin") or not isinstance(account["username"], str):
+            raise ValueError("Invalid account")
+    except (httpx.HTTPError, KeyError, TypeError, ValueError):
+        s.login_error = "Không thể xác thực tài khoản. Vui lòng thử lại."
+        return
+    s.clear()
+    s.account = {"username": account["username"], "role": account["role"]}
+
+
+def sign_out():
+    s.clear()
 
 
 def nav(label, target, icon):
@@ -57,17 +85,31 @@ def brand():
     st.html('<div class="aio-brand"><i>A</i><div><b>AIO VIET NAM</b><small>Student Feedback Analyser</small></div></div>')
 
 
+def user_initials(name):
+    parts = [part for part in name.split("@", 1)[0].replace(".", " ").replace("_", " ").replace("-", " ").split() if part]
+    if len(parts) >= 2:
+        return (parts[0][0] + parts[1][0]).upper()
+    return (parts[0][:2] if parts else "?").upper()
+
+
+account = s.get("account") or {}
+student = account.get("role") == "user"
+allowed = (PAGES[1], PAGES[5]) if student else (PAGES[2], PAGES[3], PAGES[4])
+if account.get("role") not in ("user", "admin"):
+    s.page = PAGES[0]
+elif s.page not in allowed:
+    s.page = allowed[0]
 page = s.page
 if page != PAGES[0]:
     with st.sidebar, st.container(key="side_rail", gap=None):
         brand()
-        student = page in (PAGES[1], PAGES[5])
-        name = "An Trần · Student" if student else "Huyền Lê Diễm · Admin"
-        with st.popover(name, key=f"account_{student}", width="stretch"):
-            st.caption("Đổi tài khoản")
-            target = PAGES[2] if student else PAGES[1]
-            other = "Huyền Lê Diễm · Admin" if student else "An Trần · Student"
-            st.button(other, key="switch_account", on_click=go, args=(target,), width="stretch")
+        display_name = account["username"]
+        role_label = "Student" if student else "Admin"
+        st.html(
+            f'<div class="rail-user"><b>{escape(user_initials(display_name))}</b>'
+            f'<div><strong>{escape(display_name)}</strong><small>{role_label}</small></div>'
+            f'<span>···</span></div>'
+        )
         st.html('<div class="rail-label">MENU</div>')
         with st.container(key="rail_menu", gap=None):
             if student:
@@ -95,7 +137,7 @@ if page != PAGES[0]:
                 )
                 st.html(f'<ul class="rail-scopes">{lines}</ul>')
         with st.container(key="rail_footer"):
-            nav("Đăng xuất", PAGES[0], "logout")
+            st.button("Đăng xuất", icon=":material/logout:", on_click=sign_out, width="stretch", type="tertiary")
 
 if page == PAGES[0]:
     art, form = st.columns(2, vertical_alignment="center")
@@ -111,10 +153,11 @@ if page == PAGES[0]:
         st.caption("CHÀO MỪNG TRỞ LẠI")
         st.title("Đăng nhập")
         st.write("Sử dụng tài khoản AIO của bạn để tiếp tục.")
-        st.text_input("Tên đăng nhập", value="huyen.le", key="username")
-        st.text_input("Mật khẩu", value="password", type="password")
-        st.checkbox("Ghi nhớ đăng nhập", True)
+        st.text_input("Tên đăng nhập", key="username", autocomplete="username")
+        st.text_input("Mật khẩu", key="login_password", type="password", autocomplete="current-password")
         st.form_submit_button("Đăng nhập", type="primary", width="stretch", on_click=sign_in)
+        if s.get("login_error"):
+            st.error(s.login_error)
         st.caption("Quên mật khẩu? Chưa có tài khoản? Liên hệ ban điều phối AIO.")
     st.stop()
 

@@ -17,8 +17,9 @@
 .st-key-side_rail .aio-brand {margin:0 4px 24px}
 .rail-user {display:grid;grid-template-columns:36px 1fr auto;align-items:center;gap:9px;padding:12px;border:1px solid #eef0f3;background:#fafbfc;border-radius:10px;margin-bottom:24px}
 .rail-user>b {display:grid;place-items:center;height:36px;border-radius:50%;background:#dff4e7;color:#0b7d3a;font-size:12px}
+.rail-user>div {min-width:0}
 .rail-user strong,.rail-user small {display:block}
-.rail-user strong {font-size:12px}
+.rail-user strong {font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rail-user small,.rail-user span {font-size:10px;color:#667085}
 .rail-label {font-size:9px;font-weight:700;letter-spacing:.14em;color:#667085;padding:0 10px 8px}
 .st-key-rail_menu {gap:4px}
@@ -68,7 +69,6 @@
 .st-key-kpi_2 .aio-kpi b {color:#b63737}
 .st-key-kpi_3 .aio-kpi b {color:#7a5bd0}
 .st-key-kpi_4 .aio-kpi b {color:#128c86}
-/* The four analysis panels share row tracks across the desktop dashboard. */
 .st-key-dashboard_grid {
     display: grid;
     grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
@@ -222,9 +222,6 @@
 .feedback-help,.topic-hints {display:flex;align-items:center;flex-wrap:wrap;gap:8px;color:#667085;font-size:.8rem}
 .feedback-help {justify-content:space-between}
 .topic-hints span {padding:5px 10px;border:1px solid #dde3ea;border-radius:20px;background:#f8fafc;color:#475467}
-.st-key-account_False,.st-key-account_True {margin-bottom:18px}
-.st-key-account_False button::before,.st-key-account_True button::before {content:"HL";display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:50%;background:#dff4e7;color:#0b7d3a;font-weight:700}
-.st-key-account_True button::before {content:"AT"}
 .st-key-feedback_heading {padding-bottom:18px;border-bottom:1px solid #eef0f3;gap:12px}
 .st-key-feedback_heading > :first-child p {display:grid;place-items:center;width:40px;height:40px;margin:0;border-radius:10px;background:#eaf8f0;color:#139b4a;font-size:20px}
 .feedback-heading-text strong,.feedback-heading-text small {display:block}
