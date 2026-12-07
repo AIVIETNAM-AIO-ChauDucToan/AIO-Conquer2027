@@ -51,12 +51,16 @@ def sign_in():
     except (httpx.HTTPError, KeyError, TypeError, ValueError):
         s.login_error = "Không thể xác thực tài khoản. Vui lòng thử lại."
         return
+    remembered_email = username if s.remember_login else ""
     s.clear()
+    s.remembered_email = remembered_email
     s.account = {"username": account["username"], "role": account["role"]}
 
 
 def sign_out():
+    remembered_email = s.get("remembered_email", "")
     s.clear()
+    s.remembered_email = remembered_email
 
 
 def nav(label, target, icon):
@@ -140,25 +144,9 @@ if page != PAGES[0]:
             st.button("Đăng xuất", icon=":material/logout:", on_click=sign_out, width="stretch", type="tertiary")
 
 if page == PAGES[0]:
-    art, form = st.columns(2, vertical_alignment="center")
-    with art.container(border=True, key="login_art"):
-        brand()
-        st.badge("AI-powered insights", color="green")
-        st.html("<h2>Lắng nghe học viên.<br>Cải thiện mỗi ngày.</h2>")
-        st.write("Biến mọi góp ý thành những tín hiệu rõ ràng để xây dựng trải nghiệm học tập tốt hơn.")
-        st.markdown("> mentor support nhiệt tình nhưng :red-background[deadline gấp quá]")
-        st.markdown(":red-badge[↓ Negative · −2.5]　:violet-badge[Curriculum]")
-        st.caption("Ẩn danh và bảo mật cho mọi học viên")
-    with form.form("login"):
-        st.caption("CHÀO MỪNG TRỞ LẠI")
-        st.title("Đăng nhập")
-        st.write("Sử dụng tài khoản AIO của bạn để tiếp tục.")
-        st.text_input("Tên đăng nhập", key="username", autocomplete="username")
-        st.text_input("Mật khẩu", key="login_password", type="password", autocomplete="current-password")
-        st.form_submit_button("Đăng nhập", type="primary", width="stretch", on_click=sign_in)
-        if s.get("login_error"):
-            st.error(s.login_error)
-        st.caption("Quên mật khẩu? Chưa có tài khoản? Liên hệ ban điều phối AIO.")
+    from app.login import render_login
+
+    render_login(brand, sign_in)
     st.stop()
 
 if page == PAGES[1]:

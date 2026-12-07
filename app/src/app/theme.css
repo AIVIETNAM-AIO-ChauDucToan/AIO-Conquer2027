@@ -3,7 +3,6 @@
 .aio-brand i::after {content:""; position:absolute; width:5px; height:5px; right:7px; top:8px; border-radius:50%; background:#8bc341}
 .aio-brand b {font-size:12px; letter-spacing:.04em}
 .aio-brand small {display:block; font-size:10px; color:#667085}
-.st-key-login_art {background:linear-gradient(150deg,#edf9f2,#f7fbf8 58%,#e8f5ee); padding:clamp(24px,4vw,72px); min-height:60vh; justify-content:center}
 .st-key-sentiment_card,.st-key-topic_card,.st-key-trend_card,.st-key-keyword_card {background:white; box-shadow:0 1px 2px #1018280a}
 .st-key-kpi_0,.st-key-kpi_1,.st-key-kpi_2,.st-key-kpi_3,.st-key-kpi_4 {position:relative; background:white; min-height:116px}
 .st-key-kpi_0 {--accent:#c9ced5}
@@ -46,8 +45,6 @@
 .st-key-side_rail>div:has(>.st-key-rail_footer) {margin-top:auto}
 .st-key-rail_scope ul.rail-scopes {list-style:none;padding:14px 10px 0}
 .st-key-submit_page {max-width:820px;margin-inline:auto}
-.st-key-login_art h2 {font-size:clamp(32px,3.6vw,56px);line-height:1.04;letter-spacing:-.045em;color:#111827}
-.st-key-login_art blockquote {padding:24px;background:white;border:1px solid #e4e7ec;border-radius:12px}
 .aio-kpi {display:grid;gap:8px}
 .aio-kpi small,.aio-kpi span {font-size:10px;color:#667085}
 .aio-kpi strong {font-size:23px;letter-spacing:-.03em}
