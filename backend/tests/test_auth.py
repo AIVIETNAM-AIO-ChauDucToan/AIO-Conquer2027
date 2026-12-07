@@ -151,7 +151,6 @@ async def check_email_domain_round_trip(client, auth_store, session=None):
     assert signed_in.status_code == 200
     assert signed_in.json()["data"]["id"] == legacy.id
 
-    # When both domain-case variants exist, exact stored email takes precedence.
     other_password = "other-password-456"
     lower = await client.post(
         "/auth/register",

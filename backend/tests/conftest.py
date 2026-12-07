@@ -1,5 +1,3 @@
-"Gives each test a clean database from TEST_DATABASE_URL."
-
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -41,7 +39,6 @@ def _where(url: str) -> tuple[str, int, str]:
 
 
 def unsafe_reason(test_url: str, app_url: str | None) -> str | None:
-    "Says why the tests must not wipe this database, or None if it's safe."
     name = _where(test_url)[2]
     if not name.endswith("_test"):
         return f"TEST_DATABASE_URL points at '{name or '(no name)'}'; its name must end in _test"

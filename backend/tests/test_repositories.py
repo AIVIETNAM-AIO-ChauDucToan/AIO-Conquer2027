@@ -32,7 +32,6 @@ async def test_initial_upgrade_is_idempotent(postgres_engine):
         assert sorted(tables) == ["alembic_version", "review_keywords", "reviews", "users"]
 
 
-# users
 async def test_create_and_get_user(users_repo):
     user = await create_user(users_repo, "alice", "alice@example.com", HASH)
     assert user.id > 0
@@ -108,7 +107,6 @@ async def test_list_and_delete_user_cascades(users_repo, reviews, terms):
     assert [u.id for u in await users_repo.list()] == [a.id]
 
 
-# reviews
 async def test_create_review_defaults(users_repo, reviews):
     user = await create_user(users_repo, "alice", "a@example.com", HASH)
     review = await create_review(reviews, user.id, "Great lecturer", rating=5)
@@ -183,7 +181,6 @@ async def test_invalid_topic_rejected(users_repo, reviews, topic):
         await reviews.save_analysis(review.id, topic, "neutral", 0, "v1")
 
 
-# model results
 async def test_save_review_analysis(users_repo, reviews, terms):
     user = await create_user(users_repo, "alice", "a@example.com", HASH)
     review = await create_review(reviews, user.id, "The lecturer explains clearly")
@@ -199,7 +196,7 @@ async def test_save_review_analysis(users_repo, reviews, terms):
     )
     assert updated.topic == "lecturer"
     assert updated.sentiment == "positive"
-    assert updated.sentiment_score == Decimal("0.8765")  # numeric(5,4) rounds
+    assert updated.sentiment_score == Decimal("0.8765")
     assert updated.model_version == "numpy-v1"
     assert await reviews.list_unanalyzed() == []
 
@@ -209,7 +206,6 @@ async def test_save_review_analysis(users_repo, reviews, terms):
         ("clearly", Decimal("0.250000")),
     ]
 
-    # Re-running replaces the old keywords.
     await reviews.save_analysis(
         review.id, "others", "neutral", 0, "numpy-v2", keywords=[("explains", 0.1)]
     )
@@ -224,7 +220,7 @@ async def test_save_review_analysis_is_atomic(users_repo, reviews, terms):
     user = await create_user(users_repo, "alice", "a@example.com", HASH)
     review = await create_review(reviews, user.id, "text")
     review_id = review.id
-    with pytest.raises(DuplicateRecordError):  # duplicate term
+    with pytest.raises(DuplicateRecordError):
         await reviews.save_analysis(
             review.id, "others", "neutral", 0, "v1", keywords=[("a", 1), ("a", 2)]
         )
@@ -251,7 +247,6 @@ async def test_add_keywords_upserts(users_repo, reviews, terms):
     ]
 
 
-# statistics
 async def test_statistics(users_repo, reviews, terms):
     user = await create_user(users_repo, "alice", "a@example.com", HASH)
     data = [
@@ -276,7 +271,6 @@ async def test_statistics(users_repo, reviews, terms):
     assert [(k["term"], k["review_count"]) for k in top] == [("lecturer", 2), ("homework", 1)]
     assert [k["term"] for k in await terms.top_keywords(sentiment="negative")] == ["homework"]
 
-    # Soft-deleted reviews are excluded from statistics.
     await reviews.soft_delete(ids[2])
     assert (await reviews.sentiment_counts())["negative"] == 0
     assert [k["term"] for k in await terms.top_keywords(sentiment="negative")] == []

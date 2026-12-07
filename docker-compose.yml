@@ -1,4 +1,3 @@
-# Runs a local PostgreSQL with separate application and test databases.
 services:
   db:
     image: postgres:16

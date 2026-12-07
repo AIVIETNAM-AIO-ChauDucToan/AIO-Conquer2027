@@ -1,8 +1,5 @@
--- Creates the database tables. Safe to run again.
-
 BEGIN;
 
--- enums
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'user_role') THEN
@@ -17,17 +14,15 @@ BEGIN
 END
 $$;
 
--- users
 CREATE TABLE IF NOT EXISTS users (
     id             bigserial     PRIMARY KEY,
     username       varchar(50)   NOT NULL UNIQUE,
     email          varchar(255)  NOT NULL UNIQUE,
-    password_hash  varchar(255)  NOT NULL,  -- hashed, never the real password
+    password_hash  varchar(255)  NOT NULL,
     role           user_role     NOT NULL DEFAULT 'user',
     created_at     timestamptz   NOT NULL DEFAULT now()
 );
 
--- reviews (model columns stay empty until the model runs)
 CREATE TABLE IF NOT EXISTS reviews (
     id               bigserial       PRIMARY KEY,
     user_id          bigint          NOT NULL REFERENCES users (id) ON DELETE CASCADE,
@@ -44,7 +39,6 @@ CREATE TABLE IF NOT EXISTS reviews (
 CREATE INDEX IF NOT EXISTS reviews_user_id_idx    ON reviews (user_id);
 CREATE INDEX IF NOT EXISTS reviews_created_at_idx ON reviews (created_at DESC);
 
--- review_keywords
 CREATE TABLE IF NOT EXISTS review_keywords (
     id         bigserial      PRIMARY KEY,
     review_id  bigint         NOT NULL REFERENCES reviews (id) ON DELETE CASCADE,

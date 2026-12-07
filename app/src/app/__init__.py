@@ -3,7 +3,6 @@ import sys
 
 
 def main() -> None:
-    """Launch the Streamlit demo through the installed app command."""
     from streamlit.web.cli import main as streamlit_main
 
     entrypoint = Path(__file__).with_name("streamlit_app.py")
