@@ -1,0 +1,21 @@
+# Runs a local PostgreSQL with separate application and test databases.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: aio
+      POSTGRES_PASSWORD: aio
+      POSTGRES_DB: aio
+    ports:
+      - "${DB_PORT:-5433}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/create_test_db.sql:/docker-entrypoint-initdb.d/20-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aio -d aio"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:

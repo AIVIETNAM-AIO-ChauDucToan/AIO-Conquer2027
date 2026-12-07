@@ -14,23 +14,28 @@ AIO-Conquer2027 is a demo project for a model built from scratch with NumPy. The
 
 Install [just](https://just.systems/man/en/packages.html) once. On macOS with Homebrew, run `brew install just`. On Linux, use the install instructions for your distribution. On Windows, use [Ubuntu in WSL](https://learn.microsoft.com/windows/wsl/install) and install the Linux version of `just` inside Ubuntu. Run the commands below in that same terminal.
 
-Open a terminal in the project folder and run:
+Open a terminal in the project folder with Docker running and run:
 
 ```sh
 just setup
-just ui
+cp .env.example .env  # First setup only (optional)
+just run
 ```
 
-The first setup needs an internet connection. When the dashboard starts, open <http://127.0.0.1:4173/>. Keep the terminal open and press Ctrl+C to stop it.
+The first setup needs an internet connection. `just run` starts PostgreSQL, applies migrations (creating tables and seeding default admin and user accounts), and starts FastAPI and the Streamlit dashboard together. Open <http://127.0.0.1:4173/> for the dashboard or <http://127.0.0.1:8000/docs> for the API docs. Keep the terminal open and press Ctrl+C to stop it.
 
 | Command | When to use it |
 | --- | --- |
 | `just` | List available commands |
 | `just setup` | Set up a new checkout or install dependency changes after pulling |
-| `just ui` | Start the Streamlit dashboard |
-| `just api` | Start FastAPI and open its [docs](http://127.0.0.1:8000/docs) in your browser |
+| `just run` | Start PostgreSQL, run migrations, and launch FastAPI and Streamlit together |
+| `just ui` | Start the Streamlit dashboard only |
+| `just api` | Start FastAPI only |
+| `just db` / `just db-down` | Start or stop local PostgreSQL via Docker Compose |
+| `just migrate` / `just migrate-status` | Apply pending Alembic migrations or check the current revision |
+| `just test` / `just lint` / `just format` | Run backend tests, lint checks, or formatting |
 
-Setup uses the uv version in `.uv-version`. If needed, it downloads uv from Astral into `.tools/uv/`. Each module pins Python in `.python-version` and its dependencies in `uv.lock`. Setup and launch commands use `--locked` so a mismatch stops the command instead of rewriting a lockfile.
+Recipes load the root `.env` automatically; existing shell variables take precedence. Setup uses the uv version in `.uv-version` (downloading uv into `.tools/uv/` if needed), and each module pins Python in `.python-version` and its dependencies in `uv.lock`. See the [migration instructions](backend/README.md#database-migrations) before rolling back with `just migrate-down`.
 
 # Rules
 

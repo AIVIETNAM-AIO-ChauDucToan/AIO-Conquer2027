@@ -1,13 +1,165 @@
 # Structure
 
 - `src/backend/main.py` creates the FastAPI application and registers routers with `app.include_router()`.
-- `src/backend/routers/health.py` defines `GET /health` using `APIRouter`.
-- `pyproject.toml` configures `backend.main:app` as the FastAPI CLI entry point and declares `fastapi[standard]`, asyncpg, and the editable local [`ai`](../ai/README.md) package.
+- `src/backend/health/router.py` defines `GET /health` using `APIRouter`.
+- `src/backend/auth/` and `src/backend/reviews/` own their ORM entities and repository interfaces.
+- `tests/` holds the pytest suite.
+- `pyproject.toml` configures `backend.main:app` as the FastAPI CLI entry point and declares `fastapi[standard]`, SQLAlchemy asyncio, asyncpg, and the editable local [`ai`](../ai/README.md) package.
 
-The layout follows the [FastAPI guide for multi-file apps](https://fastapi.tiangolo.com/tutorial/bigger-applications/). The health endpoint checks that the API is running. Model inference and [PostgreSQL logging](../db/README.md) are not wired up yet.
+The layout follows the [FastAPI guide for multi-file apps](https://fastapi.tiangolo.com/tutorial/bigger-applications/). The health endpoint checks that the API is running. Model inference is not wired up yet.
 
 # Setup
 
 From the repository root, complete the [team setup](../README.md#setup) and run `just api`.
 
-Open [the API docs](http://127.0.0.1:8000/docs) or visit [`/health`](http://127.0.0.1:8000/health) to see `{"status":"ok"}`. No database is needed for this endpoint.
+Open [the API docs](http://127.0.0.1:8000/docs) or visit [`/health`](http://127.0.0.1:8000/health) to see `"status": "ok"` inside `data`. No database is needed for this endpoint.
+
+# API contract
+
+Request models inherit from `BaseRequest` in `src/backend/core/schemas.py`. They reject
+unknown fields and preserve whitespace unless a field explicitly trims it. Response models
+inherit from `BaseResponse`, which accepts object attributes and field names.
+
+`src/backend/core/status_codes.py` groups immutable HTTP status, application code, and
+default message constants under `SystemStatus`, `HealthStatus`, and `AuthStatus`.
+`src/backend/core/exceptions.py` converts errors to the same public format. Clients
+should branch on `code`. Clients that previously read user or health fields at the top
+level must now read them from `data`. Validation details move from `detail` to `errors`.
+
+Example request to `POST /auth/register` (fictional account):
+
+```json
+{"username":"Lan","email":"lan@example.com","password":"example-only"}
+```
+
+HTTP 201:
+
+```json
+{"code":"AUTH_201_REGISTERED","message":"Account registered successfully","data":{"id":1,"username":"Lan","email":"lan@example.com","role":"user"}}
+```
+
+HTTP 422 if the request also contains a `role` field:
+
+```json
+{"code":"SYS_422_VALIDATION_ERROR","message":"Request validation failed","errors":[{"field":"body.role","type":"extra_forbidden","message":"Extra inputs are not permitted"}]}
+```
+
+# Authentication
+
+`auth/router.py` handles HTTP and `auth/dependencies.py` enforces access.
+`auth/service.py` registers and authenticates accounts using the Argon2id helpers in
+`core/security.py`. `auth/schemas.py` defines registration and public account fields.
+`core/db.py` opens a transaction per request and commits before the response is sent.
+Set `DATABASE_URL` and apply the migrations below before using account routes.
+Protected requests use HTTP Basic with the account email and password. Use HTTPS in deployment.
+
+| Route | Access and result |
+| --- | --- |
+| `POST /auth/register` | Public. Send username, email and password (8–256 characters). Creates a user and returns 201. Duplicate usernames or emails return 409. |
+| `GET /auth/me` | Returns the authenticated user's ID, username, email and API role. |
+| `GET /auth/user` | Regular users and admins. |
+| `GET /auth/admin` | Admins only. Regular users receive 403. |
+
+The API and database share the lowercase values defined in `src/backend/core/enums.py`.
+`UserRole` contains `user` and `admin`. `TopicLabel` contains `lecturer`, `curriculum`,
+`facility`, and `others`. `SentimentLabel` contains `positive`, `neutral`, and `negative`.
+
+## Database migrations
+
+From the repository root, run `just db` and, once PostgreSQL is ready, `just migrate`. Check the revision with `just migrate-status`, then start FastAPI with `just api`. These commands load the root `.env` automatically.
+
+Alembic manages the schema. Start PostgreSQL, put its `DATABASE_URL` in the root
+`.env`, then run these commands from `backend/` before starting the API:
+
+```sh
+uv run --env-file ../.env alembic upgrade head
+uv run --env-file ../.env alembic current
+```
+
+On a fresh database, revision 0001 creates the tables, 0002 seeds the admin, and
+0003 seeds the regular user. Alembic records the current revision in
+`alembic_version` and applies only pending revisions on subsequent runs. API startup
+opens the database engine. Run the upgrade explicitly after pulling new migrations.
+
+| Setting | Local development default |
+| --- | --- |
+| `DEFAULT_ADMIN_USERNAME` | `admin` |
+| `DEFAULT_ADMIN_EMAIL` | `admin@example.com` |
+| `DEFAULT_ADMIN_PASSWORD` | `admin1234` |
+| `DEFAULT_USER_USERNAME` | `user` |
+| `DEFAULT_USER_EMAIL` | `user@example.com` |
+| `DEFAULT_USER_PASSWORD` | `user1234` |
+
+Outside local development, set both passwords to private values before the first
+upgrade. Use distinct usernames and emails. Each seed skips insertion if either
+identifier is already taken, preserving the existing account's role and password.
+Changing these settings later does not rotate a stored password.
+
+For a legacy database created by `db/init.sql` with no Alembic revision, back it up
+and verify its schema matches 0001. Run
+`uv run --env-file ../.env alembic stamp 0001_initial_schema` once, then upgrade to head.
+
+To roll back one revision, run `just migrate-down` from the repository root or `uv run --env-file ../.env alembic downgrade -1`.
+Use the original seed settings and back up first. Downgrading 0003 or 0002 deletes
+the account matching the configured email and role, even if it predates the
+migration. Its reviews and keywords are deleted through foreign keys.
+
+# Database
+
+The request path is **router → service → repository → database**. For example, the registration
+route receives a `UserRepository` and passes it to `register_user`. The service hashes
+the password and calls `UserRepository.save(user)`. FastAPI supplies a
+`SqlAlchemyUserRepository` in production. Unit tests pass an in-memory repository
+directly to the same functions.
+
+| Responsibility | Where it lives |
+| --- | --- |
+| Engine, sessions and transaction boundaries | `core/db.py` |
+| Common CRUD interface and SQLAlchemy implementation | `core/repository.py` |
+| Stored entities (including internal password hash) | `auth/models.py`, `reviews/models.py` |
+| Email lookup and password updates | `auth/repository.py` |
+| Review filtering, analysis and keyword statistics | `reviews/repository.py` |
+| Public request and response DTOs | `auth/schemas.py`, `core/schemas.py` |
+
+Repository writes flush within the caller’s transaction. A uniqueness conflict rolls back to
+a savepoint. Saving review analysis replaces its keywords atomically. User routes explicitly
+map stored entities to `UserPublic`.
+
+`DATABASE_URL` selects the engine. Existing `postgres://` and `postgresql://` URLs select
+asyncpg. Explicit async dialects such as `sqlite+aiosqlite:///:memory:` pass through.
+Alembic manages schema revisions. Repository tests build PostgreSQL and SQLite tables with revision 0001.
+A MySQL deployment would need an async driver, schema and data migrations, and integration
+verification, including case-sensitive email uniqueness and lookup. MySQL has not been tested.
+
+## Tests
+
+Run `just test` from the repository root. Extra arguments go to pytest, for example `just test -q`.
+
+Auth service unit tests, ASGI contract tests and SQLite repository tests run without PostgreSQL. Database integration tests need a PostgreSQL database that they can wipe: they drop and recreate the three tables and enums before every test. Without `TEST_DATABASE_URL` they are skipped. As a safety check, they refuse to run unless the test database name ends in `_test` and is not the same database as `DATABASE_URL`.
+
+With the [Docker database](../db/README.md#setup) running and `.env` copied from `.env.example`, run from `backend/`:
+
+```sh
+uv run --env-file ../.env pytest
+```
+
+With your own PostgreSQL server instead, create a throwaway database and pass its URL:
+
+```sh
+createdb aio_conquer_test
+TEST_DATABASE_URL=postgresql://localhost/aio_conquer_test uv run pytest
+```
+
+The app reads `DATABASE_URL` the same way, for example `uv run --env-file ../.env fastapi dev`.
+
+## Linting & formatting
+
+From the repository root, `just lint` checks lint and formatting. Use `just format` to apply formatting.
+
+From the repository root, run `git config core.hooksPath .githooks` once per clone.
+Git then checks staged backend Python files before each commit. Run both hooks on
+all tracked files with `uv run --project backend pre-commit run --all-files`.
+
+From `backend/`, run `uv run ruff check src tests alembic` for lint and
+`uv run ruff format --check src tests alembic` to check formatting. To apply
+formatting, run `uv run ruff format src tests alembic` and stage the changes.
