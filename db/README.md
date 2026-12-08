@@ -24,20 +24,24 @@ The auth and reviews features own the [repositories that read and write these ta
 With Docker running, from the repository root:
 
 ```sh
-cp .env.example .env
-docker compose up -d
+cp .env.example .env  # First setup only
 ```
 
-On first startup, Docker creates empty application and test databases (`aio` and
-`aio_test`) on `localhost:5433`. After PostgreSQL is ready, create the application
-tables and both default accounts:
+Fill in the ignored `.env` with a private `POSTGRES_PASSWORD` and the matching
+`DATABASE_URL`. Build the URL in the format shown in `.env.example`, with the
+password percent-encoded if it contains URL special characters. Set an optional
+`TEST_DATABASE_URL` for the disposable test database. Supply different private
+account passwords in `DEFAULT_ADMIN_PASSWORD` and `DEFAULT_USER_PASSWORD` for
+the initial migration.
 
 ```sh
-cd backend
-uv run --env-file ../.env alembic upgrade head
+just db
+just migrate
 ```
 
-Set private seed passwords before running migrations outside local development.
+On first startup, Docker creates empty databases `aio` and `aio_test` and publishes
+PostgreSQL at `127.0.0.1:5433`. The migration creates the application tables and
+seeds the default accounts.
 The [migration guide](../backend/README.md#database-migrations) lists the account
 settings and the procedure for an existing database. Tests rebuild `aio_test`
 separately.
@@ -45,6 +49,20 @@ separately.
 If port 5433 is taken, set `DB_PORT` in `.env` and change the port in both database
 URLs to match. From the repository root, open a SQL shell with
 `docker compose exec db psql -U aio -d aio`.
+
+## Rotate an existing database password
+
+For a Compose volume initialized with the former password, back up the database
+and stop clients that use the role. Put a new private `POSTGRES_PASSWORD` in `.env`,
+then open `docker compose exec db psql -U aio -d postgres` and run `\password aio`.
+Enter the new password at the prompts. This updates the existing role in PostgreSQL.
+
+Update `DATABASE_URL`, `TEST_DATABASE_URL` if used, and any other client secret
+stores with the new password. Run `docker compose up -d --force-recreate db` to
+apply the loopback port binding while retaining the named data volume. Verify
+the new connection before restarting clients. For other deployments, use the
+database administrator's equivalent password change and update the client secret
+stores together.
 
 ## Your own PostgreSQL server
 

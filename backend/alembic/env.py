@@ -14,9 +14,10 @@ target_metadata = Base.metadata
 
 
 def database_url():
-    return normalize_database_url(
-        config.get_main_option("sqlalchemy.url") or os.environ["DATABASE_URL"]
-    )
+    url = config.get_main_option("sqlalchemy.url") or os.environ.get("DATABASE_URL")
+    if not url:
+        raise RuntimeError("Set DATABASE_URL before running migrations")
+    return normalize_database_url(url)
 
 
 def migrate(connection):

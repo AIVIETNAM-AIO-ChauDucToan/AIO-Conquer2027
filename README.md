@@ -14,15 +14,21 @@ AIO-Conquer2027 is a demo project for a model built from scratch with NumPy. The
 
 Install [just](https://just.systems/man/en/packages.html) once. On macOS with Homebrew, run `brew install just`. On Linux, use the install instructions for your distribution. On Windows, use [Ubuntu in WSL](https://learn.microsoft.com/windows/wsl/install) and install the Linux version of `just` inside Ubuntu. Run the commands below in that same terminal.
 
-Open a terminal in the project folder with Docker running and run:
+Open a terminal in the project folder with Docker running:
 
 ```sh
 just setup
-cp .env.example .env  # First setup only (optional)
-just run
+cp .env.example .env  # First setup only
 ```
 
-The first setup needs an internet connection. `just run` starts PostgreSQL, applies migrations (creating tables and seeding default admin and user accounts), and starts FastAPI and the Streamlit dashboard together. Open <http://127.0.0.1:4173/> for the dashboard or <http://127.0.0.1:8000/docs> for the API docs. Keep the terminal open and press Ctrl+C to stop it.
+In the ignored `.env` file, set a private `POSTGRES_PASSWORD`, a matching `DATABASE_URL`,
+and separate private `DEFAULT_ADMIN_PASSWORD` and `DEFAULT_USER_PASSWORD` values.
+The [database setup guide](db/README.md#setup) describes the URL and optional test database.
+
+The first setup needs an internet connection. Run `just run` to start PostgreSQL on
+loopback, apply migrations, and start FastAPI and Streamlit together.
+Open <http://127.0.0.1:4173/> for the dashboard or <http://127.0.0.1:8000/docs>
+for the API docs. Keep the terminal open and press Ctrl+C to stop the app processes.
 
 | Command | When to use it |
 | --- | --- |

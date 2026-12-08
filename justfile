@@ -2,9 +2,6 @@ set dotenv-load
 
 uv := `if [ -x .tools/uv/uv ]; then echo ./.tools/uv/uv; else echo uv; fi`
 
-# Use the local Compose database unless .env or the shell specifies another.
-export DATABASE_URL := env("DATABASE_URL", "postgresql://aio:aio@localhost:" + env("DB_PORT", "5433") + "/aio")
-
 # Show the available commands.
 default:
     @just --list

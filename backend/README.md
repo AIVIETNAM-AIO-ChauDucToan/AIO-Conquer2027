@@ -111,28 +111,79 @@ Alembic records the current revision in
 `alembic_version` and applies only pending revisions on subsequent runs. API startup
 opens the database engine. Run the upgrade explicitly after pulling new migrations.
 
-| Setting | Local development default |
+| Setting | Initial account value |
 | --- | --- |
-| `DEFAULT_ADMIN_USERNAME` | `admin` |
-| `DEFAULT_ADMIN_EMAIL` | `admin@example.com` |
-| `DEFAULT_ADMIN_PASSWORD` | `admin1234` |
-| `DEFAULT_USER_USERNAME` | `user` |
-| `DEFAULT_USER_EMAIL` | `user@example.com` |
-| `DEFAULT_USER_PASSWORD` | `user1234` |
+| `DEFAULT_ADMIN_USERNAME` | Defaults to `admin` |
+| `DEFAULT_ADMIN_EMAIL` | Defaults to `admin@example.com` |
+| `DEFAULT_ADMIN_PASSWORD` | Required when the admin is created |
+| `DEFAULT_USER_USERNAME` | Defaults to `user` |
+| `DEFAULT_USER_EMAIL` | Defaults to `user@example.com` |
+| `DEFAULT_USER_PASSWORD` | Required when the user is created |
 
-Outside local development, set both passwords to private values before the first
-upgrade. Use distinct usernames and emails. Each seed skips insertion if either
-identifier is already taken, preserving the existing account's role and password.
-Changing these settings later does not rotate a stored password.
+For the first upgrade, supply different private passwords (8–256 characters).
+Use distinct usernames and emails. Each migration preserves an existing account
+when either identifier is already taken. Offline SQL generation requires passwords
+for the seed revisions because it cannot inspect the destination database. Protect
+the generated SQL because it contains password hashes.
 
 For a legacy database created by `db/init.sql` with no Alembic revision, back it up
 and verify its schema matches 0001. Run
 `uv run --env-file ../.env alembic stamp 0001_initial_schema` once, then upgrade to head.
 
 To roll back one revision, run `just migrate-down` from the repository root or `uv run --env-file ../.env alembic downgrade -1`.
-Use the original seed settings and back up first. Downgrading 0003 or 0002 deletes
+Use the original account identifiers and back up first. Downgrading 0003 or 0002 deletes
 the account matching the configured email and role, even if it predates the
 migration. Its reviews and keywords are deleted through foreign keys.
+
+## Rotate existing account passwords
+
+For a database initialized with the former defaults, back it up, stop the API, and
+apply pending migrations with the original account identifiers. Rotate both
+affected accounts in place. From `backend/`, run the following for each exact
+stored account email. The command prompts privately, preserves the account and
+its reviews, and revokes its API sessions.
+
+```sh
+uv run --locked --env-file ../.env python - account@example.com <<'PY'
+import asyncio
+import sys
+from getpass import getpass
+
+from sqlalchemy import delete
+
+from backend.auth.models import AuthSession
+from backend.auth.repository import SqlAlchemyUserRepository
+from backend.core.db import create_engine_from_url, create_session_factory
+from backend.core.security import hash_password
+
+
+async def rotate(email, password):
+    engine = create_engine_from_url()
+    try:
+        async with create_session_factory(engine).begin() as session:
+            users = SqlAlchemyUserRepository(session)
+            account = await users.find_by_email(email)
+            if account is None:
+                raise SystemExit("Account email was not found")
+            await users.update_password_hash(account.id, await hash_password(password))
+            await session.execute(delete(AuthSession).where(AuthSession.user_id == account.id))
+    finally:
+        await engine.dispose()
+
+
+password = getpass("New password: ")
+if not password.strip() or not 8 <= len(password) <= 256:
+    raise SystemExit("Enter a nonblank password of 8–256 characters")
+if password != getpass("Repeat new password: "):
+    raise SystemExit("Passwords did not match")
+asyncio.run(rotate(sys.argv[1], password))
+print("Password rotated and API sessions revoked")
+PY
+```
+
+Update any stored sign-in credentials and restart the API. The `DEFAULT_*_PASSWORD`
+settings apply only during creation. See [database password rotation](../db/README.md#rotate-an-existing-database-password)
+for the PostgreSQL role.
 
 ## Demo feedback seed
 
@@ -195,7 +246,7 @@ Run `just test` from the repository root. Extra arguments go to pytest, for exam
 
 Auth service unit tests, ASGI contract tests and SQLite repository tests run without PostgreSQL. Database integration tests need a PostgreSQL database that they can wipe: they drop and recreate the application tables and enums before every test. Without `TEST_DATABASE_URL` they are skipped. As a safety check, they refuse to run unless the test database name ends in `_test` and is not the same database as `DATABASE_URL`.
 
-With the [Docker database](../db/README.md#setup) running and `.env` copied from `.env.example`, run from `backend/`:
+With the [Docker database](../db/README.md#setup) running and a private `TEST_DATABASE_URL` set in `.env`, run from `backend/`:
 
 ```sh
 uv run --env-file ../.env pytest
