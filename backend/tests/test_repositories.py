@@ -297,12 +297,12 @@ def test_database_url_missing(monkeypatch):
     "test_url, app_url, safe",
     [
         (
-            "postgresql://aio:aio@localhost:5433/aio_test",
-            "postgresql://aio:aio@localhost:5433/aio",
+            "postgresql://tester@localhost:5433/aio_test",
+            "postgresql://tester@localhost:5433/aio",
             True,
         ),
         ("postgresql://localhost/aio_conquer_test", None, True),
-        ("postgresql://aio:aio@localhost:5433/aio", None, False),
+        ("postgresql://tester@localhost:5433/aio", None, False),
         ("postgresql://localhost/", None, False),
         ("postgresql://localhost", None, False),
         (

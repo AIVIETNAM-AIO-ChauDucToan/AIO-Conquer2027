@@ -7,7 +7,7 @@ from backend.core.enums import UserRole
 from backend.core.schemas import BaseRequest, BaseResponse
 
 
-class RegisterRequest(BaseRequest):
+class AccountIdentity(BaseRequest):
     username: Annotated[
         str,
         StringConstraints(
@@ -15,6 +15,9 @@ class RegisterRequest(BaseRequest):
         ),
     ]
     email: EmailStr = Field(max_length=255)
+
+
+class RegisterRequest(AccountIdentity):
     password: SecretStr = Field(min_length=8, max_length=256)
 
 

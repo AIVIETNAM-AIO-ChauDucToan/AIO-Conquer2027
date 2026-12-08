@@ -1,6 +1,7 @@
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
+from secrets import token_urlsafe
 from urllib.parse import urlsplit
 
 import httpx
@@ -23,6 +24,13 @@ DROP TYPE IF EXISTS user_role, topic_label, sentiment_label CASCADE;
 
 
 CONFIG = Path(__file__).resolve().parents[1] / "alembic.ini"
+
+
+def set_seed_passwords(monkeypatch, *roles):
+    passwords = {role: token_urlsafe(24) for role in roles}
+    for role, password in passwords.items():
+        monkeypatch.setenv(f"DEFAULT_{role.upper()}_PASSWORD", password)
+    return passwords
 
 
 async def migrate(engine, action, revision):
@@ -67,7 +75,9 @@ async def database_engine(kind, *, initialize=True, sqlite_url="sqlite+aiosqlite
                 for statement in RESET_SQL.strip().splitlines():
                     await conn.execute(text(statement))
         if initialize:
-            await migrate(engine, command.upgrade, "head")
+            with pytest.MonkeyPatch.context() as monkeypatch:
+                set_seed_passwords(monkeypatch, "admin", "user")
+                await migrate(engine, command.upgrade, "head")
             async with engine.begin() as conn:
                 await conn.execute(text("DELETE FROM users"))
         yield engine
