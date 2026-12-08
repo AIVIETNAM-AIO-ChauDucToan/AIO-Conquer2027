@@ -1,45 +1,42 @@
-from pathlib import Path
 import unittest
 from unittest.mock import patch
 
 import httpx
-from streamlit.testing.v1 import AppTest
 
-from login_helper import sign_in, sign_out
+from login_helper import app_fixture, login_submit, sign_in, sign_out
 
 
 class LoginTest(unittest.TestCase):
     def setUp(self):
-        self.app = AppTest.from_file(str(Path(__file__).parents[1] / "src/app/streamlit_app.py")).run()
+        self.app, self.store, _, self.send = self.enterContext(app_fixture())
 
     def test_signed_out_layout(self):
-        html = "\n".join(item.body for item in self.app.get("html") if "<style" not in item.body)
+        html = "\n".join(item.body for item in self.app.get("html"))
         self.assertIn('class="quote-card"', html)
         self.assertIn("Quên mật khẩu?", html)
-        self.assertIn("Feedback của bạn được gửi ẩn danh", html)
         self.assertFalse(self.app.sidebar.button)
         self.assertEqual(self.app.title[0].value, "Đăng nhập")
         self.assertEqual(self.app.text_input(key="login_email").label, "Email")
         self.assertTrue(self.app.checkbox(key="remember_login").value)
 
-    def test_remember_only_email_on_sign_out(self):
-        sign_in(self.app, "user")
-        sign_out(self.app)
-        self.assertEqual(self.app.text_input(key="login_email").value, "user@example.com")
-        self.assertEqual(self.app.text_input(key="login_password").value, "")
+    def test_remember_option_and_sign_out(self):
         self.app.checkbox(key="remember_login").uncheck()
-        sign_in(self.app, "admin")
+        cookie, remember = sign_in(self.app, self.store, "user")
+        self.assertFalse(remember)
+        self.assertEqual(self.app.title[0].value, "Gửi feedback")
         sign_out(self.app)
-        self.assertEqual(self.app.text_input(key="login_email").value, "")
+        self.assertIsNone(self.store.get(cookie))
+        self.assertEqual(self.app.title[0].value, "Đăng nhập")
         self.assertEqual(self.app.text_input(key="login_password").value, "")
 
-    def test_stale_page_redirects_to_role_home(self):
+    def test_role_sidebar_and_stale_page_redirect(self):
         for role, home, stale in (
             ("user", "Gửi feedback", "Dashboard"),
             ("admin", "Dashboard", "Feedback của tôi"),
         ):
             with self.subTest(role=role):
-                sign_in(self.app, role)
+                _, remember = sign_in(self.app, self.store, role)
+                self.assertTrue(remember)
                 self.app.session_state["page"] = stale
                 self.app.run()
                 self.assertFalse(self.app.exception)
@@ -54,17 +51,13 @@ class LoginTest(unittest.TestCase):
             ({"return_value": httpx.Response(503)}, "Dịch vụ đăng nhập đang gặp sự cố. Vui lòng thử lại sau."),
             ({"side_effect": httpx.ConnectError("offline")}, "Không thể kết nối với dịch vụ đăng nhập. Vui lòng thử lại sau."),
         ):
-            with self.subTest(expected=expected):
-                self.app.text_input(key="login_email").set_value("user@example.com")
-                self.app.text_input(key="login_password").set_value("test-password")
-                with patch("httpx.get", **reply):
-                    next(b for b in self.app.button if b.label == "Đăng nhập").click().run()
+            with self.subTest(expected=expected), patch("app.auth_client.httpx.request", **reply):
+                login_submit(self.app, "user")
                 self.assertEqual(self.app.error[0].value, expected)
                 self.assertEqual(self.app.title[0].value, "Đăng nhập")
                 self.assertFalse(self.app.sidebar.button)
 
     def test_missing_credentials_do_not_contact_api(self):
-        with patch("app.auth_client.httpx.get") as request:
-            next(b for b in self.app.button if b.label == "Đăng nhập").click().run()
-        request.assert_not_called()
+        next(b for b in self.app.button if b.label == "Đăng nhập").click().run()
+        self.send.assert_not_called()
         self.assertEqual(self.app.error[0].value, "Vui lòng nhập email và mật khẩu.")

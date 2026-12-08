@@ -1,10 +1,8 @@
 from html import escape
-import re
-import unicodedata
 
 import streamlit as st
 
-from app.sample_data import TOPIC_LABELS
+from app.review_data import ENGLISH_GLOSSARY, english_matches, module_label
 
 PAGE_SIZE = 5
 
@@ -13,95 +11,6 @@ SENTIMENT_META = {
     "Negative": ("↓", "Negative"),
     "Neutral": ("•", "Neutral"),
 }
-
-ENGLISH_GLOSSARY = {
-    "office hour": "giờ hỗ trợ",
-    "mentor": "trợ giảng",
-    "support": "hỗ trợ",
-    "deadline": "hạn nộp",
-    "slide": "bài giảng",
-    "project": "dự án",
-    "zoom": "lớp trực tuyến",
-    "wifi": "mạng wifi",
-    "lag": "giật lag",
-    "lab": "phòng thực hành",
-    "ok": "ổn",
-    "ta": "trợ giảng",
-    "useful": "hữu ích",
-    "helpful": "nhiệt tình",
-    "good": "tốt",
-    "bad": "tệ",
-}
-
-TOKEN_SCORES = {
-    "nhiệt tình": 2.0,
-    "nhiet tinh": 2.0,
-    "dễ hiểu": 2.0,
-    "de hieu": 2.0,
-    "rõ ràng": 2.0,
-    "khong ro rang": -2.0,
-    "không rõ ràng": -2.0,
-    "khó hiểu": -2.0,
-    "kho hieu": -2.0,
-    "gấp": -2.0,
-    "gap": -2.0,
-    "hay": 2.0,
-    "nhanh": 1.0,
-    "ok": 1.0,
-    "lag": -2.0,
-    "yếu": -2.0,
-    "yeu": -2.0,
-    "tốt": 2.0,
-    "tệ": -2.0,
-    "kém": -2.0,
-    "chậm": -1.0,
-    "hữu ích": 2.0,
-    "useful": 2.0,
-    "helpful": 2.0,
-    "good": 2.0,
-    "bad": -2.0,
-    "thoải mái": 1.0,
-    "ổn": 1.0,
-    "chán": -2.0,
-}
-
-INTENSIFIERS = {
-    "quá": 1.5,
-    "qua": 1.5,
-    "rất": 1.5,
-    "rat": 1.5,
-    "nhiều": 1.3,
-    "nhieu": 1.3,
-    "hơi": 0.8,
-    "hoi": 0.8,
-}
-
-PRESET_DETAILS = {
-    "#A7F3": {
-        "tokens": [
-            ("mentor", "en"),
-            (" ", None),
-            ("support", "en"),
-            (" ", None),
-            ("nhiệt tình", "pos"),
-            (" nhưng ", None),
-            ("deadline", "en"),
-            (" ", None),
-            ("gấp quá", "neg"),
-        ],
-        "english": [("mentor", "trợ giảng"), ("support", "hỗ trợ"), ("deadline", "hạn nộp")],
-        "breakdown": [
-            ("nhiệt tình", "+2.0", "+2.0", "pos"),
-            ("gấp", "−2.0", "−3.0", "neg"),
-            ("quá", "Nhấn mạnh ×1.5", "—", "muted"),
-        ],
-    }
-}
-
-
-def _fold(text):
-    decomposed = unicodedata.normalize("NFD", text.casefold().replace("đ", "d"))
-    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
 
 
 def _format_score(score):
@@ -113,16 +22,6 @@ def _format_score(score):
     if value < 0:
         return f"−{abs(value):.1f}"
     return "0.0"
-
-
-def _full_timestamp(stamp):
-    text = str(stamp)
-    if " · " in text:
-        day, time = text.split(" · ", 1)
-        if len(day) == 5 and "/" in day:
-            return f"{day}/2026 lúc {time}"
-        return f"{day} lúc {time}"
-    return text
 
 
 def _sentiment_pill_html(sentiment, score, with_dot=False):
@@ -143,107 +42,46 @@ def _topic_pills_html(topic_value):
     )
 
 
-def _analyze_feedback(row):
-    row_id, _, _, text, _, score, _, _ = row
-    if row_id in PRESET_DETAILS:
-        preset = PRESET_DETAILS[row_id]
-        highlighted = "".join(
-            f'<mark class="hl-{kind}">{escape(chunk)}</mark>' if kind else escape(chunk)
-            for chunk, kind in preset["tokens"]
-        )
-        return highlighted, preset["english"], preset["breakdown"]
-
-    candidates = []
-    for phrase, val in TOKEN_SCORES.items():
-        candidates.append((phrase, "pos" if val > 0 else "neg", val))
-    for phrase in ENGLISH_GLOSSARY:
-        if phrase not in TOKEN_SCORES:
-            candidates.append((phrase, "en", None))
-    candidates.sort(key=lambda item: len(item[0]), reverse=True)
-
-    lower_text = text.casefold()
-    occupied = [False] * len(text)
-    spans = []
-    english_found = []
-    seen_en = set()
-    breakdown = []
-    seen_score = set()
-
-    for phrase, kind, val in candidates:
-        pattern = re.compile(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", re.IGNORECASE)
-        for match in pattern.finditer(lower_text):
-            start, end = match.span()
-            if any(occupied[start:end]):
-                continue
-            for idx in range(start, end):
-                occupied[idx] = True
-            surface = text[start:end]
-            spans.append((start, end, kind, surface))
-            if kind == "en" and phrase not in seen_en:
-                seen_en.add(phrase)
-                english_found.append((surface, ENGLISH_GLOSSARY[phrase]))
-            elif kind in ("pos", "neg") and _fold(phrase) not in seen_score:
-                seen_score.add(_fold(phrase))
-                formatted = _format_score(val)
-                breakdown.append((surface, formatted, formatted, kind))
-                if phrase in ENGLISH_GLOSSARY and phrase not in seen_en:
-                    seen_en.add(phrase)
-                    english_found.append((surface, ENGLISH_GLOSSARY[phrase]))
-
-    spans.sort(key=lambda item: item[0])
-    pieces = []
+def _highlight_english(text):
+    parts, terms = [], {}
     cursor = 0
-    for start, end, kind, surface in spans:
-        if start > cursor:
-            pieces.append(escape(text[cursor:start]))
-        pieces.append(f'<mark class="hl-{kind}">{escape(surface)}</mark>')
-        cursor = end
-    if cursor < len(text):
-        pieces.append(escape(text[cursor:]))
-
-    for word, factor in INTENSIFIERS.items():
-        if re.search(r"(?<!\w)" + re.escape(word) + r"(?!\w)", lower_text):
-            breakdown.append((word, f"Nhấn mạnh ×{factor}", "—", "muted"))
-            break
-
-    return "".join(pieces) or escape(text), english_found, breakdown
+    for match in english_matches(text):
+        term = match.group()
+        parts.append(escape(text[cursor:match.start()]))
+        parts.append(f'<mark class="hl-en">{escape(term)}</mark>')
+        terms.setdefault(term.lower(), term)
+        cursor = match.end()
+    parts.append(escape(text[cursor:]))
+    return "".join(parts), [(surface, ENGLISH_GLOSSARY[term]) for term, surface in terms.items()]
 
 
 def _open_detail(row_id):
     st.session_state.selected = row_id
-    st.session_state.fb_editing = False
 
 
 def _close_detail():
     st.session_state.selected = None
-    st.session_state.fb_editing = False
 
 
 @st.dialog("Chi tiết feedback", width=460, position="right", on_dismiss=_close_detail)
 def _detail_drawer(row):
-    s = st.session_state
     row_id = row[0]
-    edited_labels = s.setdefault("edited_labels", set())
-    highlighted_html, english_terms, breakdown = _analyze_feedback(row)
-    total_score = _format_score(row[5])
-    total_cls = "pos" if isinstance(row[5], (int, float)) and row[5] > 0 else ("neg" if isinstance(row[5], (int, float)) and row[5] < 0 else "muted")
+    highlighted_html, english_terms = _highlight_english(row[3])
 
     st.html(
         f'<div class="drawer-head">'
         f'  <div class="drawer-meta">'
         f'    <strong class="drawer-id">{escape(row_id)}</strong>'
-        f'    <span class="fb-module">{escape(row[2])}</span>'
+        f'    <span class="fb-module">{escape(module_label(row[2]))}</span>'
         f'    <span class="drawer-sep">|</span>'
         f'    <span class="drawer-role">Student</span>'
         f"  </div>"
-        f'  <div class="drawer-time">{escape(_full_timestamp(row[1]))}</div>'
+        f'  <div class="drawer-time">{escape(row[1])}</div>'
         f"</div>"
         f'<div class="drawer-section">'
         f'  <div class="drawer-label">TEXT GỐC</div>'
         f'  <div class="drawer-quote">{highlighted_html}</div>'
         f'  <div class="drawer-legend">'
-        f'    <span><i class="leg-pos"></i>Tích cực</span>'
-        f'    <span><i class="leg-neg"></i>Tiêu cực</span>'
         f'    <span><i class="leg-en"></i>Tiếng Anh</span>'
         f"  </div>"
         f"</div>"
@@ -266,69 +104,14 @@ def _detail_drawer(row):
         )
 
     with st.expander("GIẢI THÍCH ĐIỂM SỐ", expanded=True):
-        body_rows = "".join(
-            f'<tr><td class="sc-term">{escape(term)}</td><td class="sc-base">{escape(base)}</td>'
-            f'<td class="sc-final sc-{tone}">{escape(final)}</td></tr>'
-            for term, base, final, tone in breakdown
-        )
-        if not body_rows:
-            body_rows = '<tr><td colspan="3" class="sc-empty">Không phát hiện từ khoá cảm xúc nổi bật.</td></tr>'
-        st.html(
-            f'<div class="drawer-score-wrap"><table class="drawer-score-table">'
-            f"<thead><tr><th>Từ</th><th>Điểm gốc</th><th class=\"sc-num\">Điểm cuối</th></tr></thead>"
-            f"<tbody>{body_rows}</tbody>"
-            f'<tfoot><tr><td colspan="2">Tổng điểm</td><td class="sc-final sc-{total_cls}">{escape(total_score)}</td></tr></tfoot>'
-            f"</table></div>"
-        )
-
-    with st.container(border=True, key="drawer_edit_box"):
-        note = "Đã chỉnh sửa thủ công bởi Admin" if row_id in edited_labels else "Nhãn do hệ thống tự động phân tích"
-        with st.container(horizontal=True, vertical_alignment="center", horizontal_alignment="distribute"):
-            with st.container(width="stretch", gap=None):
-                st.markdown(":material/settings: **Sửa nhãn**")
-                st.caption(note)
-            if not s.get("fb_editing"):
-                st.button(
-                    "Chỉnh sửa",
-                    key="drawer_edit_btn",
-                    on_click=s.update,
-                    kwargs={"fb_editing": True},
-                )
-        if s.get("fb_editing"):
-            labels = ["Negative", "Neutral", "Positive"]
-            topics = list(TOPIC_LABELS.values())
-            current_topic = row[6].split(", ")[0]
-            label = st.selectbox(
-                "Sentiment",
-                labels,
-                index=labels.index(row[4]) if row[4] in labels else 1,
-                key=f"label_{row_id}",
-            )
-            topic = st.selectbox(
-                "Chủ đề",
-                topics,
-                index=topics.index(current_topic) if current_topic in topics else len(topics) - 1,
-                key=f"topic_{row_id}",
-            )
-            with st.container(horizontal=True, vertical_alignment="center"):
-                if st.button("Lưu thay đổi", key=f"save_label_{row_id}", type="primary", icon=":material/check:"):
-                    row[4] = label
-                    row[6] = topic
-                    edited_labels.add(row_id)
-                    s.fb_editing = False
-                    st.rerun()
-                st.button(
-                    "Huỷ",
-                    key=f"cancel_label_{row_id}",
-                    on_click=s.update,
-                    kwargs={"fb_editing": False},
-                )
+        st.caption("Dữ liệu hiện có chưa bao gồm điểm cảm xúc.")
 
 
 def feedback(rows, reset_filters=None):
     s = st.session_state
     s.setdefault("urgent_only", False)
     s.setdefault("fb_sort", "Mới nhất")
+    sentiment_rank = {"Negative": 0, "Neutral": 1, "Positive": 2}
 
     with st.container(border=True, key="fb_table_card", gap=None):
         with st.container(
@@ -340,7 +123,7 @@ def feedback(rows, reset_filters=None):
             st.checkbox("Chỉ hiện cần xử lý gấp", key="urgent_only")
             order = st.selectbox(
                 "Sắp xếp",
-                ["Mới nhất", "Điểm thấp nhất", "Điểm cao nhất"],
+                ["Mới nhất", "Tiêu cực trước", "Tích cực trước"],
                 format_func=lambda v: f"Sắp xếp: {v}",
                 label_visibility="collapsed",
                 key="fb_sort",
@@ -348,10 +131,10 @@ def feedback(rows, reset_filters=None):
             )
 
         filtered = list(rows)
-        if order == "Điểm thấp nhất":
-            filtered.sort(key=lambda r: r[5] if isinstance(r[5], (int, float)) else 100)
-        elif order == "Điểm cao nhất":
-            filtered.sort(key=lambda r: -(r[5] if isinstance(r[5], (int, float)) else -100))
+        if order == "Tiêu cực trước":
+            filtered.sort(key=lambda r: sentiment_rank.get(r[4], 3))
+        elif order == "Tích cực trước":
+            filtered.sort(key=lambda r: 2 - sentiment_rank.get(r[4], -1))
 
         st.html(
             '<div class="fb-grid fb-thead">'
@@ -399,7 +182,7 @@ def feedback(rows, reset_filters=None):
                             f'<div class="fb-grid fb-tr{selected_cls}">'
                             f'  <b class="fb-id">{escape(row_id)}</b>'
                             f'  <span class="fb-time">{escape(str(row[1]))}</span>'
-                            f'  <span class="fb-module">{escape(str(row[2]))}</span>'
+                            f'  <span class="fb-module">{escape(module_label(row[2]))}</span>'
                             f'  <span class="fb-text">{escape(str(row[3]))}</span>'
                             f'  <span>{_sentiment_pill_html(row[4], row[5])}</span>'
                             f'  <span class="fb-topics">{_topic_pills_html(row[6])}</span>'

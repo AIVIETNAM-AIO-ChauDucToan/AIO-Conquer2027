@@ -8,7 +8,9 @@ import streamlit as st
 
 from app.admin_filters import record_date
 from app.navigation import FEEDBACK_DETAIL
-from app.sample_data import KEYWORDS, TOPIC_LABELS
+from app.review_data import TOPIC_LABELS, UNLABELED, module_label
+
+KEYWORDS = ("deadline", "bài tập", "khó hiểu", "project", "thời gian")
 SCORES = {
     "nhiệt tình": 2, "gấp": -2, "hay": 2, "dễ hiểu": 2, "rõ ràng": 2, "khó hiểu": -2,
     "nhanh": 1, "ok": 1, "lag": -2, "yếu": -2, "useful": 2, "helpful": 2, "tốt": 2,
@@ -20,11 +22,14 @@ TOPIC_TERMS = {
     "Curriculum": ("deadline", "bài tập", "project", "slide", "giáo trình", "nội dung"),
     "Facility": ("zoom", "wifi", "phòng lab", "phòng học", "cơ sở", "nền tảng"),
 }
+
+
 def fold(word):
     decomposed = unicodedata.normalize("NFD", word.casefold().replace("đ", "d"))
     return "".join(char for char in decomposed if not unicodedata.combining(char))
 
-COLORS = ["#139b4a", "#98a2b3", "#d94b4b"]
+
+COLORS = ["#139b4a", "#98a2b3", "#d94b4b", "#cbd5e1"]
 SENTIMENTS = ["Positive", "Neutral", "Negative"]
 
 
@@ -64,7 +69,7 @@ def dashboard(rows, go):
     counts = [sum(r[4] == name for r in rows) for name in SENTIMENTS]
     total = len(rows)
     pct = lambda n: f"{100 * n / total:.0f}%" if total else "0%"
-    complaints = Counter(topic for r in rows if r[4] == "Negative" for topic in r[6].split(", "))
+    complaints = Counter(r[6] for r in rows if r[4] == "Negative" and r[6])
     cards = [
         ("Tổng feedback", str(total), ""),
         ("Positive", pct(counts[0]), str(counts[0])),
@@ -80,16 +85,18 @@ def dashboard(rows, go):
     with grid.container(border=True, key="sentiment_card"):
         st.subheader("Phân bố sentiment")
         formatted = f"{total:,}".replace(",", ".")
-        st.caption(f"{formatted} feedback đã phân tích")
+        st.caption(f"{sum(counts):,} feedback đã phân tích".replace(",", "."))
+        pie_labels = [*SENTIMENTS, UNLABELED]
+        pie_counts = [*counts, total - sum(counts)]
         with st.container(key="sentiment_body"):
             chart("Phân bố sentiment", {
                 "title": {"text": formatted, "subtext": "Tổng", "left": "center", "top": "center"},
                 "series": [{"type": "pie", "radius": ["59%", "92%"], "label": {"show": False},
                             "stillShowZeroSum": False,
-                            "data": [{"name": label, "value": n} for label, n in zip(SENTIMENTS, counts)]}],
+                            "data": [{"name": label, "value": n} for label, n in zip(pie_labels, pie_counts)]}],
             })
             with st.container(key="sentiment_legend"):
-                for label, n, color in zip(SENTIMENTS, counts, COLORS):
+                for label, n, color in zip(pie_labels, pie_counts, COLORS):
                     count = f"{n:,}".replace(",", ".")
                     st.html(f'<div class="legend-row"><i style="background:{color}"></i>{label}<b>{pct(n)}</b><small>{count}</small></div>')
     with grid.container(border=True, key="topic_card"):
@@ -153,20 +160,20 @@ def dashboard(rows, go):
             with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center", key="urgent_header"):
                 with st.container(width="content", gap=None):
                     st.subheader(":red[:material/error:] Cần xử lý gấp")
-                    st.caption("Feedback có điểm sentiment thấp nhất")
+                    st.caption("Feedback có nhãn Negative mới nhất")
                 st.button("Xem tất cả", type="tertiary", icon=":material/arrow_forward:",
                           icon_position="right", on_click=open_urgent, args=(go,))
-            urgent = sorted((r for r in rows if r[4] == "Negative"), key=lambda r: (r[5] is None, r[5]))[:5]
+            urgent = [r for r in rows if r[4] == "Negative"][:5]
             if not urgent:
                 st.caption("Không có feedback negative trong kỳ này.")
             for r in urgent:
                 topics = "".join(
                     f'<span class="urgent-topic" data-topic="{escape(topic)}">{escape(topic)}</span>'
-                    for topic in r[6].split(", ")
+                    for topic in r[6].split(", ") if topic
                 )
                 score = "—" if r[5] is None else str(r[5]).replace("-", "−")
                 with st.container(horizontal=True, vertical_alignment="center", key="urgent_row_" + r[0]):
-                    st.html(f'<div class="urgent-fields"><b>{escape(r[0])}</b><span class="urgent-module">{escape(r[2])}</span>'
+                    st.html(f'<div class="urgent-fields"><b>{escape(r[0])}</b><span class="urgent-module">{escape(module_label(r[2]))}</span>'
                             f'<span class="urgent-preview">{escape(r[3])}</span><span>{topics}</span>'
                             f'<strong>{escape(score)}</strong></div>')
                     st.button(f"Xem feedback {r[0]}", key="inspect_" + r[0], type="tertiary",

@@ -238,9 +238,6 @@
 .st-key-my_fb_meta {padding:4px 2px}
 [class*="st-key-my_fb_card_"] {padding:18px 20px;gap:10px}
 .my-fb-body {margin:2px 0 4px;font-size:14px;line-height:1.6;color:#111827;white-space:pre-wrap;overflow-wrap:anywhere}
-[class*="st-key-my_fb_actions_"] {padding-top:10px;border-top:1px solid #eef0f3;gap:6px}
-[class*="st-key-my_fb_actions_"] button {min-height:32px;padding:4px 10px;border-radius:8px;color:#475467}
-[class*="st-key-my_fb_actions_"] button:hover {background:#f2f4f7;color:#111827}
 [class*="st-key-del_btn_"] button:hover {background:#fef2f2;color:#c53c3c}
 [class*="st-key-my_fb_confirm_"] {padding:10px 14px;border:1px solid #fecaca;border-radius:10px;background:#fef2f2}
 [class*="st-key-confirm_del_"] button {background:#d94b4b;color:white;border-radius:8px}
@@ -326,8 +323,6 @@
 .drawer-score-table .sc-neg {color:#c53c3c}
 .drawer-score-table .sc-muted,.drawer-score-table .sc-empty {color:#667085;font-weight:500}
 .drawer-score-table tfoot td {background:#f9fafb;font-weight:700;color:#111827}
-.st-key-drawer_edit_box {background:#f9fafb;border-radius:10px;padding:14px 16px;margin-top:8px}
-.st-key-drawer_edit_box button[kind=primary] {background:#139b4a;color:white;border-radius:8px}
 
 @media(max-width:960px){
   .fb-thead {display:none}
