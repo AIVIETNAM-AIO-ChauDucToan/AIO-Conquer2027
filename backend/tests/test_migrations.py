@@ -7,6 +7,7 @@ from backend.auth.repository import SqlAlchemyUserRepository
 from backend.auth.service import authenticate_user, register_user
 from backend.core.db import create_session_factory
 from backend.main import app
+from backend.reviews.models import Review
 
 from .conftest import database_engine, migrate
 
@@ -50,7 +51,7 @@ async def test_migration_cycle(migration_engine, monkeypatch):
             assert response.json()["data"]["role"] == "user"
             assert (await client.get("/auth/admin", auth=user_auth)).status_code == 403
         if attempt == 0:
-            await migrate(engine, command.downgrade, "-1")
+            await migrate(engine, command.downgrade, "0002_seed_default_admin")
             async with factory() as session:
                 accounts = await SqlAlchemyUserRepository(session).list()
                 assert [(user.email, user.role) for user in accounts] == [
@@ -83,6 +84,36 @@ async def test_migration_preserves_existing_account(migration_engine, monkeypatc
         repo = SqlAlchemyUserRepository(session)
         assert len(await repo.list()) == 1
         assert await authenticate_user(repo, email, "original password") == account
+
+
+async def test_review_migration_preserves_existing_reviews_and_keywords(migration_engine):
+    engine = migration_engine
+    await migrate(engine, command.upgrade, "0003_seed_default_user")
+    async with engine.begin() as connection:
+        user_id = await connection.scalar(sa.text("SELECT id FROM users WHERE role = 'user'"))
+        review_id = await connection.scalar(
+            sa.text(
+                "INSERT INTO reviews (user_id, content) VALUES (:user_id, 'Existing') RETURNING id"
+            ),
+            {"user_id": user_id},
+        )
+        await connection.execute(
+            sa.text(
+                "INSERT INTO review_keywords (review_id, term, weight) VALUES (:id, 'existing', 1)"
+            ),
+            {"id": review_id},
+        )
+    await migrate(engine, command.upgrade, "head")
+    async with create_session_factory(engine)() as session:
+        review = await session.get(Review, review_id)
+        assert (review.content, review.module_type, review.seed_source_id) == (
+            "Existing",
+            "General",
+            None,
+        )
+    await migrate(engine, command.downgrade, "0003_seed_default_user")
+    async with engine.connect() as connection:
+        assert await connection.scalar(sa.text("SELECT term FROM review_keywords")) == "existing"
 
 
 @pytest.mark.parametrize("field", ["username", "email"])

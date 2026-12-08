@@ -77,7 +77,8 @@ uv run --env-file ../.env alembic current
 ```
 
 On a fresh database, revision 0001 creates the tables, 0002 seeds the admin, and
-0003 seeds the regular user. Alembic records the current revision in
+0003 seeds the regular user. Revision 0004 adds review modules and source IDs.
+Existing reviews are assigned to General. Alembic records the current revision in
 `alembic_version` and applies only pending revisions on subsequent runs. API startup
 opens the database engine. Run the upgrade explicitly after pulling new migrations.
 
@@ -104,6 +105,34 @@ Use the original seed settings and back up first. Downgrading 0003 or 0002 delet
 the account matching the configured email and role, even if it predates the
 migration. Its reviews and keywords are deleted through foreign keys.
 
+## Demo feedback seed
+
+Use a dedicated PostgreSQL demo database. Set its `DATABASE_URL` and private
+default-account passwords before upgrading. From `backend/`, with those settings
+and `DEMO_MEMBER_PASSWORD` supplied in the environment, run:
+
+```sh
+uv run --locked alembic upgrade head
+uv run --locked python -m backend.seed_demo /absolute/path/to/dataset/raw_split
+```
+
+The seed reads `train.csv`, `validation.csv`, and `test.csv` from that directory
+and assigns the 16,004 historical reviews to the configured default user. Keep the
+same `DEFAULT_USER_EMAIL` and `DEFAULT_USER_USERNAME` for migration and seed.
+It creates five users with a demo-only password you supply (8–256 characters).
+
+| Name | Demo email |
+| --- | --- |
+| Qui Huynh | `qui.huynh@example.com` |
+| Bao Ho | `bao.ho@example.com` |
+| Long Truong | `long.truong@example.com` |
+| Long Ho | `long.ho@example.com` |
+| Toan Chau | `toan.chau@example.com` |
+
+Once the accounts exist, reruns can omit `DEMO_MEMBER_PASSWORD`. Existing
+accounts retain their passwords. Seed source IDs preserve review identities and
+dates on repeat runs.
+
 # Database
 
 The request path is **router → service → repository → database**. For example, the registration
@@ -127,7 +156,7 @@ map stored entities to `UserPublic`.
 
 `DATABASE_URL` selects the engine. Existing `postgres://` and `postgresql://` URLs select
 asyncpg. Explicit async dialects such as `sqlite+aiosqlite:///:memory:` pass through.
-Alembic manages schema revisions. Repository tests build PostgreSQL and SQLite tables with revision 0001.
+Alembic manages schema revisions. Repository tests build PostgreSQL and SQLite tables at head.
 A MySQL deployment would need an async driver, schema and data migrations, and integration
 verification, including case-sensitive email uniqueness and lookup. MySQL has not been tested.
 

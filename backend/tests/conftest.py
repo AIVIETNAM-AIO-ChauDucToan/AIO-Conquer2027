@@ -65,7 +65,9 @@ async def database_engine(kind, *, initialize=True, sqlite_url="sqlite+aiosqlite
                 for statement in RESET_SQL.strip().splitlines():
                     await conn.execute(text(statement))
         if initialize:
-            await migrate(engine, command.upgrade, "0001_initial_schema")
+            await migrate(engine, command.upgrade, "head")
+            async with engine.begin() as conn:
+                await conn.execute(text("DELETE FROM users"))
         yield engine
     finally:
         await engine.dispose()

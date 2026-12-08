@@ -10,7 +10,7 @@ from backend.core.db import create_engine_from_url, normalize_database_url
 from backend.core.repository import DuplicateRecordError
 from backend.reviews.models import Review
 
-from .conftest import migrate
+from .conftest import database_engine, migrate
 
 HASH = "example-hash"
 
@@ -25,11 +25,13 @@ async def create_review(repo, user_id, content, rating=None):
     return await repo.save(Review(user_id=user_id, content=content, rating=rating))
 
 
-async def test_initial_upgrade_is_idempotent(postgres_engine):
-    await migrate(postgres_engine, command.upgrade, "0001_initial_schema")
-    async with postgres_engine.connect() as connection:
-        tables = await connection.run_sync(lambda conn: inspect(conn).get_table_names())
-        assert sorted(tables) == ["alembic_version", "review_keywords", "reviews", "users"]
+async def test_initial_upgrade_is_idempotent():
+    async with database_engine("postgres", initialize=False) as engine:
+        await migrate(engine, command.upgrade, "0001_initial_schema")
+        await migrate(engine, command.upgrade, "0001_initial_schema")
+        async with engine.connect() as connection:
+            tables = await connection.run_sync(lambda conn: inspect(conn).get_table_names())
+            assert sorted(tables) == ["alembic_version", "review_keywords", "reviews", "users"]
 
 
 async def test_create_and_get_user(users_repo):
@@ -113,6 +115,7 @@ async def test_create_review_defaults(users_repo, reviews):
     assert review.user_id == user.id
     assert review.rating == 5
     assert review.is_deleted is False
+    assert review.module_type == "General"
     assert review.topic is None
     assert review.sentiment is None
     assert review.model_version is None

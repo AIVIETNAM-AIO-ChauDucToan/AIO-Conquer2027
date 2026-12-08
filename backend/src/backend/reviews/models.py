@@ -26,6 +26,8 @@ class Review(Base):
     id: Mapped[int] = mapped_column(ID_TYPE, primary_key=True)
     user_id: Mapped[int] = mapped_column(ID_TYPE, ForeignKey("users.id", ondelete="CASCADE"))
     content: Mapped[str] = mapped_column(Text)
+    module_type: Mapped[str] = mapped_column(String(7), server_default="General")
+    seed_source_id: Mapped[str | None] = mapped_column(String(64))
     rating: Mapped[int | None] = mapped_column(SmallInteger)
     is_deleted: Mapped[bool] = mapped_column(server_default=false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -39,6 +41,7 @@ class Review(Base):
         CheckConstraint("sentiment_score BETWEEN -1 AND 1"),
         Index("reviews_user_id_idx", user_id),
         Index("reviews_created_at_idx", created_at.desc()),
+        Index("reviews_seed_source_id_idx", seed_source_id, unique=True),
     )
 
 
