@@ -18,7 +18,7 @@ def render_login(brand, sign_in):
                         <p>mentor support nhiệt tình nhưng <mark>deadline gấp quá</mark></p>
                         <div class="quote-analysis"><span>↓ Negative · −2.5</span><span>Curriculum</span></div>
                     </blockquote>
-                    <p class="privacy-row"><i aria-hidden="true">verified_user</i>Ẩn danh và bảo mật cho mọi học viên</p>
+                    <p class="privacy-row"><i aria-hidden="true">verified_user</i>Phản hồi thông qua tài khoản AIO</p>
                 """)
         with st.container(key="login_panel", gap=None):
             with st.container(key="login_card", width=400, gap=None):
@@ -29,7 +29,7 @@ def render_login(brand, sign_in):
                 st.html('<p class="login-subtitle">Sử dụng tài khoản AIO của bạn để tiếp tục.</p>')
                 with st.form("login", border=False):
                     st.text_input(
-                        "Email", value=st.session_state.get("remembered_email", ""), key="login_email",
+                        "Email", key="login_email",
                         placeholder="Nhập email AIO của bạn", autocomplete="username", icon=":material/person:",
                     )
                     st.text_input(
@@ -53,5 +53,5 @@ def render_login(brand, sign_in):
                     <p class="login-contact"><i aria-hidden="true">help_outline</i>Chưa có tài khoản? Liên hệ ban điều phối AIO.</p>
                 """)
             st.html("""
-                <p class="login-privacy"><i aria-hidden="true">lock</i>Feedback của bạn được gửi ẩn danh tới ban điều phối.</p>
+                <p class="login-privacy"><i aria-hidden="true">lock</i>Bạn có thể xem và xoá feedback của mình sau khi đăng nhập.</p>
             """)

@@ -1,145 +1,156 @@
-import csv
-import io
-from collections import Counter
 from html import escape
 
 import streamlit as st
 
+from app.auth_client import ApiError, SessionExpired
 from app.navigation import DASHBOARD, FEEDBACK_DETAIL
-from app.sample_data import COLUMNS, MODULES, ROWS, csv_bytes
+from app.review_data import CSV_FIELDS, GENERAL, csv_bytes, module_label
+from app.session_ui import api_request
 
 
 def _count(value):
     return f"{value:,}".replace(",", ".")
 
 
+def _reset():
+    s = st.session_state
+    for key in ("import_bytes", "import_name", "import_preview", "import_saved_count", "save_import", "import_error"):
+        s.pop(key, None)
+    s.import_step = 1
+
+
+def _navigate(page):
+    _reset()
+    st.session_state.update(page=page, selected=None)
+
+
+def _show_error(error):
+    if error.status != 422:
+        st.error(str(error))
+        return
+    st.error("CSV chưa hợp lệ. Vui lòng sửa lỗi và tải lại toàn bộ file.")
+    for detail in error.details:
+        field = detail.get("field")
+        message = detail.get("message", "")
+        st.text(f"{field} · {message}" if field else message)
+
+
+def _preview(name, contents, save):
+    try:
+        preview = api_request(
+            "POST", "/admin/imports/preview", content=contents, headers={"Content-Type": "text/csv"},
+        )
+    except SessionExpired:
+        st.rerun()
+    except ApiError as exc:
+        _show_error(exc)
+        return
+    st.session_state.update(
+        import_step=2, import_name=name, import_bytes=contents, import_preview=preview, save_import=save,
+    )
+    st.rerun()
+
+
+def _confirm():
+    s = st.session_state
+    try:
+        result = api_request(
+            "POST", "/admin/imports/confirm", content=s.import_bytes, headers={"Content-Type": "text/csv"},
+        )
+    except SessionExpired:
+        st.rerun()
+    except ApiError as exc:
+        if exc.status == 422:
+            _reset()
+        s.import_error = exc
+        st.rerun()
+    s.import_saved_count = result["count"]
+    s.import_step = 3
+    st.rerun()
+
+
 def _review_table(preview):
     rows = []
-    for index, (_, _, module, feedback, sentiment, _, topic, en) in enumerate(preview[:5], 1):
-        sentiment, topic = escape(sentiment), escape(topic)
+    for index, row in enumerate(preview[:5], 1):
+        module = escape(module_label(row["module_type"]))
         rows.append(
-            f'<tr><td>{index}</td><td>{escape(feedback)}</td>'
-            f'<td><span class="urgent-module">{escape(module)}</span></td>'
-            f'<td><span class="review-pill" data-label="{sentiment}">{sentiment}</span></td>'
-            f'<td><span class="review-pill" data-label="{topic}">{topic}</span></td>'
-            f'<td>{escape(str(en)) + " E" if en and en > 0 else ""}</td></tr>'
+            f'<tr><td>{index}</td><td>{escape(row["review_text"])}</td>'
+            f'<td>{escape(str(row["user_id"]))}</td><td><span class="urgent-module">{module}</span></td>'
+            f'<td>{escape(row["timestamp"] or "Lúc import")}</td></tr>'
         )
     if not rows:
-        rows.append('<tr><td colspan="6">Không có dòng hợp lệ.</td></tr>')
-    headers = "".join(f'<th scope="col">{label}</th>' for label in ("#", "Feedback", "Module", "Sentiment", "Topic", "EN"))
+        rows.append('<tr><td colspan="5">Không có dòng hợp lệ.</td></tr>')
+    headers = "".join(f'<th scope="col">{label}</th>' for label in ("#", "Feedback", "ID tài khoản", "Module", "Thời gian"))
     st.html(f'<div class="review-scroll" tabindex="0"><table aria-label="Xem trước dữ liệu hợp lệ">'
             f'<thead><tr>{headers}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
 
 
 def _render_review(s):
-    count = _count(len(s.preview))
+    preview = s.import_preview
+    count = _count(preview["count"])
     with st.container(key="import_review"):
         with st.container(horizontal=True, vertical_alignment="center"):
-            st.html(f'<h3>Kiểm tra dữ liệu</h3><small>▤ &nbsp;{escape(s.import_name)} · {_count(sum(s.stats.values()))} dòng</small>')
-            st.button("Chọn file khác", type="tertiary", on_click=lambda: s.update(import_step=1))
-        cards = []
-        icons = {"Hợp lệ": "✓", "Module sai": "×"}
-        for label, value in s.stats.items():
-            cards.append(f'<div><i aria-hidden="true">{icons.get(label, "ⓘ")}</i>'
-                         f'<span><strong>{_count(value)}</strong><small>{escape(label)}</small></span></div>')
-        st.html('<div class="review-stats">' + "".join(cards) + '</div>')
-        with st.container(horizontal=True, vertical_alignment="center"):
-            st.html(f'<h4>Xem trước dữ liệu hợp lệ</h4><small>Hiển thị {min(5, len(s.preview))} trên {count} dòng</small>')
-            if s.preview and all(row[4] != "Chưa phân tích" for row in s.preview):
-                st.badge("Đã phân tích tự động", icon=":material/auto_awesome:", color="green", width="content")
-        _review_table(s.preview)
+            st.html(f'<h3>Kiểm tra dữ liệu</h3><small>▤ &nbsp;{escape(s.import_name)} · {count} dòng</small>')
+            st.button("Chọn file khác", type="tertiary", on_click=_reset)
+        st.html(f'<div class="review-stats"><div><i aria-hidden="true">✓</i>'
+                f'<span><strong>{count}</strong><small>Hợp lệ</small></span></div></div>')
+        st.html(f'<h4>Xem trước dữ liệu hợp lệ</h4><small>Hiển thị {min(5, len(preview["rows"]))} trên {count} dòng</small>')
+        _review_table(preview["rows"])
         with st.container(key="import_footer", horizontal=True, vertical_alignment="center"):
-            st.button("Quay lại", icon=":material/arrow_back:", on_click=lambda: s.update(import_step=1))
-            action = "lưu" if s.save_import else "phân tích"
-            st.html(f'<small>{count} dòng sẽ được {action}</small>')
-            if st.button("Tiếp tục", icon=":material/arrow_forward:", icon_position="right", type="primary", disabled=not s.preview):
+            st.button("Quay lại", icon=":material/arrow_back:", on_click=_reset)
+            st.html(f'<small>{count} dòng hợp lệ</small>')
+            if st.button("Tiếp tục", icon=":material/arrow_forward:", icon_position="right",
+                         type="primary", disabled=not preview["count"]):
                 if s.save_import:
-                    s.records.extend(s.preview)
+                    _confirm()
                 s.import_step = 3
                 st.rerun()
 
 
 def _render_complete(s):
-    valid = len(s.preview)
-    skipped = sum(value for label, value in s.stats.items() if label != "Hợp lệ")
-    sentiments = Counter(row[4] for row in s.preview)
+    saved = "import_saved_count" in s
+    valid = s.import_saved_count if saved else s.import_preview["count"]
     source = escape(s.import_name)
-    if s.save_import:
+    if saved:
         title = "Import hoàn tất!"
-        subtitle = f"{_count(valid)} feedback hợp lệ từ {source} đã được lưu vào phiên làm việc và cập nhật lên Dashboard."
-        status = "Phân tích và lưu · Đã cập nhật Dashboard"
+        subtitle = f"{_count(valid)} feedback từ {source} đã được lưu và cập nhật lên Dashboard."
+        status = "Đã lưu vào hệ thống"
     else:
-        title = "Phân tích nhanh hoàn tất!"
-        subtitle = f"Đã kiểm tra {_count(valid)} feedback hợp lệ từ {source}. Dữ liệu chưa được lưu vào hệ thống."
-        status = "Chỉ phân tích nhanh · Chưa lưu vào hệ thống"
+        title = "Kiểm tra nhanh hoàn tất!"
+        subtitle = f"Đã kiểm tra {_count(valid)} feedback hợp lệ từ {source}."
+        status = "Chưa lưu vào hệ thống"
 
     with st.container(key="import_done"):
         st.html(f'<header class="done-hero"><b aria-hidden="true">✓</b><h2>{title}</h2>'
-                f'<p>{subtitle}</p><span class="{"saved" if s.save_import else "quick"}">{status}</span></header>')
-        cards = []
-        for label, count, icon in [
-            ("Đã lưu" if s.save_import else "Hợp lệ", valid, "✓"),
-            ("Đã bỏ qua", skipped, "ⓘ"),
-            ("Positive", sentiments["Positive"], "+"),
-            ("Negative", sentiments["Negative"], "−"),
-        ]:
-            percent = ""
-            if label in ("Positive", "Negative"):
-                percent = f"<em>{round(100 * count / valid) if valid else 0}%</em>"
-            cards.append(f'<div><i aria-hidden="true">{icon}</i><span><strong>{_count(count)} {percent}</strong>'
-                         f'<small>{label}</small></span></div>')
-        negative_class = "has-negative" if sentiments["Negative"] else ""
-        st.html(f'<div class="review-stats done-stats {negative_class}">{"".join(cards)}</div>')
-
-        segments, legend = [], []
-        for label, color in [("Positive", "#139b4a"), ("Neutral", "#98a2b3"),
-                             ("Negative", "#d94b4b"), ("Chưa phân tích", "#cbd5e1")]:
-            count = sentiments[label]
-            if count:
-                segments.append(f'<i style="flex:{count};background:{color}"></i>')
-            if count or label != "Chưa phân tích":
-                legend.append(f'<span><i style="background:{color}"></i>{label} · {_count(count)}</span>')
-        groups = []
-        for index, caption, style in [(2, "Module", "urgent-module"), (6, "Chủ đề", "review-pill")]:
-            counts = Counter(row[index] for row in s.preview if row[index] and row[index] != "—")
-            pills = []
-            for name, count in counts.most_common():
-                name = escape(name)
-                pills.append(f'<span class="{style}" data-label="{name}">{name} · {_count(count)}</span>')
-            if pills:
-                groups.append(f'<div class="done-group"><small>{caption}</small>{"".join(pills)}</div>')
-        st.html('<div class="done-summary"><section><h3>Phân bố sentiment</h3>'
-                f'<div class="done-bar" aria-hidden="true">{"".join(segments)}</div>'
-                f'<div class="done-legend">{"".join(legend)}</div></section>'
-                f'<section><h3>Module &amp; Chủ đề</h3>{"".join(groups)}</section></div>')
-
+                f'<p>{subtitle}</p><span class="{"saved" if saved else "quick"}">{status}</span></header>')
+        label = "Đã lưu" if saved else "Hợp lệ"
+        st.html(f'<div class="review-stats done-stats"><div><i aria-hidden="true">✓</i>'
+                f'<span><strong>{_count(valid)}</strong><small>{label}</small></span></div></div>')
         with st.container(key="done_actions", horizontal=True, vertical_alignment="center"):
             with st.container(horizontal=True, width="content"):
-                st.button("Nhập dữ liệu khác", icon=":material/upload_file:", on_click=lambda: s.update(import_step=1))
-                st.download_button("Tải kết quả CSV", csv_bytes(COLUMNS, s.preview), "ket_qua_import.csv",
-                                   "text/csv", icon=":material/download:", on_click="ignore")
+                st.button("Nhập dữ liệu khác", icon=":material/upload_file:", on_click=_reset)
+                st.download_button("Tải CSV nguồn", s.import_bytes, s.import_name, "text/csv",
+                                   icon=":material/download:", on_click="ignore")
             with st.container(horizontal=True, width="content"):
-                if s.save_import:
+                if saved:
                     st.button("Xem Feedback chi tiết", icon=":material/forum:",
-                              on_click=lambda: s.update(page=FEEDBACK_DETAIL, import_step=1))
+                              on_click=_navigate, args=(FEEDBACK_DETAIL,))
                     st.button("Xem Dashboard", icon=":material/dashboard:", type="primary",
-                              on_click=lambda: s.update(page=DASHBOARD, import_step=1))
+                              on_click=_navigate, args=(DASHBOARD,))
                 elif st.button("Lưu vào hệ thống", icon=":material/save:", type="primary"):
-                    s.records.extend(s.preview)
-                    s.save_import = True
-                    st.rerun()
+                    _confirm()
 
 
-def render_import():
+def render_import(user_id):
     s = st.session_state
-    sample = csv_bytes(["feedback_text", "module"], [(r[3], r[2]) for r in ROWS])
+    sample = csv_bytes(CSV_FIELDS, [(user_id, "Ví dụ góp ý về chương trình học AIO.", GENERAL, "")])
     title, action = st.columns([3, 1], vertical_alignment="center")
     title.title("Import / Phân tích nhanh")
-    title.caption("Đưa dữ liệu feedback bên ngoài vào hệ thống để phân tích.")
+    title.caption("Kiểm tra và nhập dữ liệu feedback từ CSV.")
     with action.container(horizontal=True, horizontal_alignment="right"):
         st.download_button("Tải file mẫu", sample, "feedback_mau.csv", "text/csv", icon=":material/description:")
     step = s.get("import_step", 1)
-    steps = [("Nhập dữ liệu", "Chọn nguồn dữ liệu"), ("Kiểm tra", "Xác nhận nội dung"), ("Lưu kết quả", "Hoàn tất import")]
+    steps = [("Nhập dữ liệu", "Chọn nguồn dữ liệu"), ("Kiểm tra", "Xác nhận nội dung"), ("Kết quả", "Hoàn tất kiểm tra")]
     with st.container(key="import_steps"):
         items = []
         for i, (name, hint) in enumerate(steps, 1):
@@ -147,6 +158,8 @@ def render_import():
             marker = "✓" if i < step or step == 3 else i
             items.append(f'<li class="import-step {state}"><b>{marker}</b><div><strong>{name}</strong><small>{hint}</small></div></li>')
         st.html('<ol class="import-progress">' + "".join(items) + "</ol>")
+    if error := s.pop("import_error", None):
+        _show_error(error)
     if step == 3:
         _render_complete(s)
         return
@@ -156,22 +169,18 @@ def render_import():
     main, side = st.columns([2.15, 1])
     with side.container(border=True, key="import_options"):
         st.subheader("Tuỳ chọn import")
-        assign = st.radio("Gán module", ["Dùng cột module trong file", "Gán tất cả vào một module"],
-                          captions=["Hệ thống tự nhận diện mã module", ""], width="stretch")
-        module = st.selectbox("Module", MODULES) if assign.startswith("Gán tất") else None
-        save = st.radio("Chế độ", ["Chỉ phân tích nhanh", "Phân tích và lưu"], index=1,
-                        captions=["Không lưu vào hệ thống", "Thêm vào dashboard và báo cáo"], width="stretch")
-        st.warning("Dữ liệu trùng lặp và dòng không hợp lệ sẽ được phát hiện ở bước tiếp theo.", icon=":material/error_outline:")
+        save = st.radio("Chế độ", ["Chỉ kiểm tra nhanh", "Kiểm tra và lưu"], index=1,
+                        captions=["Xem trước file", "Xác nhận để thêm vào Dashboard"], width="stretch")
+        st.caption("Module để trống sẽ là Chung (General). Thời gian để trống sẽ là lúc import.")
+        st.warning("Nếu có dòng không hợp lệ, toàn bộ file sẽ cần được sửa trước khi lưu.",
+                   icon=":material/error_outline:")
     with main.container(border=True, key="import_source"):
         upload, paste, demo = st.tabs([
             ":material/cloud_upload: Upload file", ":material/description: Dán text",
             ":material/auto_awesome: Dữ liệu mẫu",
         ], key="import_tabs", on_change="rerun")
-        contents = ""
-        check = False
         if upload.open:
             with upload:
-                name = "Upload file"
                 with st.container(key="import_drop"):
                     st.markdown(":material/cloud_upload:")
                     st.markdown("**Kéo thả file vào đây**")
@@ -179,54 +188,24 @@ def render_import():
                     st.caption("Hỗ trợ CSV · Tối đa 20 MB")
                     file = st.file_uploader("Chọn file từ máy tính", type=["csv"],
                                             max_upload_size=20, label_visibility="collapsed")
-                if file:
-                    try:
-                        contents, name = file.getvalue().decode("utf-8-sig"), file.name
-                    except UnicodeError:
-                        st.error("Vui lòng chọn CSV mã hoá UTF-8.")
-                    check = st.button("Kiểm tra dữ liệu", disabled=not contents.strip(), type="primary")
+                name = file.name if file else ""
+                contents = file.getvalue() if file else b""
+                check = st.button("Kiểm tra dữ liệu", disabled=not contents, type="primary")
         elif paste.open:
             with paste:
-                name = "Dán text"
-                contents = st.text_area("Dán dữ liệu CSV", placeholder="feedback_text,module")
-                check = st.button("Kiểm tra dữ liệu", disabled=not contents.strip(), type="primary")
+                name = "feedback_da_dan.csv"
+                value = st.text_area("Dán dữ liệu CSV", placeholder=",".join(CSV_FIELDS), key="import_paste")
+                contents = value.encode("utf-8")
+                check = st.button("Kiểm tra dữ liệu", disabled=not value.strip(), type="primary")
         else:
             with demo:
-                name = "Bộ dữ liệu demo AIO"
-                st.subheader(name)
-                st.caption(f"{len(ROWS)} feedback mẫu với đầy đủ sentiment, chủ đề và code-switching.")
-                contents = sample.decode("utf-8-sig")
+                name = "feedback_mau.csv"
+                st.subheader("Dữ liệu mẫu AIO")
+                st.caption("Một dòng ví dụ dùng ID tài khoản hiện tại.")
+                contents = sample
                 check = st.button("Dùng dữ liệu mẫu", type="primary")
         with st.container(key="import_format"):
             st.markdown(":material/find_in_page: **Định dạng file cần có**")
-            st.markdown("Cột bắt buộc: `feedback_text` · Tuỳ chọn: `date`, `module`, `rating`")
+            st.markdown("Cột bắt buộc · " + " · ".join(f"`{field}`" for field in CSV_FIELDS))
         if check:
-            reader = csv.DictReader(io.StringIO(contents), strict=True)
-            stats = dict.fromkeys(["Hợp lệ", "Dòng rỗng", "Trùng lặp", "Quá ngắn", "Module sai"], 0)
-            valid, seen = [], set()
-            known = {r[3]: r for r in ROWS}
-            try:
-                if "feedback_text" not in (reader.fieldnames or []):
-                    st.error("Thiếu cột feedback_text.")
-                    return
-                for record in reader:
-                    text = (record.get("feedback_text") or "").strip()
-                    scope = module or (record.get("module") or "Chung").strip()
-                    if not text:
-                        stats["Dòng rỗng"] += 1
-                    elif (scope, text) in seen:
-                        stats["Trùng lặp"] += 1
-                    elif len(text.split()) < 5:
-                        stats["Quá ngắn"] += 1
-                    elif scope not in MODULES:
-                        stats["Module sai"] += 1
-                    else:
-                        seen.add((scope, text))
-                        result = known[text][4:] if text in known else ["Chưa phân tích", None, "—", None]
-                        valid.append([f"#I{len(s.records)+len(valid)+1}", record.get("date") or "—", scope, text, *result])
-            except csv.Error:
-                st.error("CSV không hợp lệ.")
-                return
-            stats["Hợp lệ"] = len(valid)
-            s.update(import_step=2, preview=valid, import_name=name, stats=stats, save_import=save.startswith("Phân tích và"))
-            st.rerun()
+            _preview(name, contents, save == "Kiểm tra và lưu")
