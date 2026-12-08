@@ -17,10 +17,11 @@ from backend.reviews.repository import SqlAlchemyKeywordRepository, SqlAlchemyRe
 
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 
-RESET_SQL = """
-DROP TABLE IF EXISTS alembic_version, auth_sessions, review_keywords, reviews, users CASCADE;
-DROP TYPE IF EXISTS user_role, topic_label, sentiment_label CASCADE;
-"""
+RESET_SQL = (
+    "DROP TABLE IF EXISTS alembic_version, auth_sessions, review_import_receipts, "
+    "review_keywords, reviews, users CASCADE",
+    "DROP TYPE IF EXISTS user_role, topic_label, sentiment_label CASCADE",
+)
 
 
 CONFIG = Path(__file__).resolve().parents[1] / "alembic.ini"
@@ -72,7 +73,7 @@ async def database_engine(kind, *, initialize=True, sqlite_url="sqlite+aiosqlite
     try:
         if kind == "postgres":
             async with engine.begin() as conn:
-                for statement in RESET_SQL.strip().splitlines():
+                for statement in RESET_SQL:
                     await conn.execute(text(statement))
         if initialize:
             with pytest.MonkeyPatch.context() as monkeypatch:

@@ -1,14 +1,18 @@
+import asyncio
 import csv
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from io import StringIO
+from uuid import uuid4
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 from backend.auth.repository import SqlAlchemyUserRepository
 from backend.auth.service import create_account
 from backend.core.enums import UserRole
-from backend.reviews.models import Review
+from backend.reviews.models import ImportReceipt, Review
+from backend.reviews.repository import SqlAlchemyReviewRepository
 
 from .test_auth import bearer_headers, login
 
@@ -25,10 +29,13 @@ def csv_upload(rows, headers=CSV_HEADERS):
     }
 
 
-async def import_call(client, action, auth, upload):
+async def import_call(client, action, auth, upload, *, key=None):
+    headers = auth | upload["headers"]
+    if key is not None:
+        headers["Idempotency-Key"] = str(key)
     return await client.post(
         f"/admin/imports/{action}",
-        headers=auth | upload["headers"],
+        headers=headers,
         content=upload["content"],
     )
 
@@ -178,6 +185,7 @@ async def test_valid_csv_preview_and_confirmation(client, api_database, identiti
         "timestamp": "2026-07-30T03:10:00Z",
     }
     assert sample["rows"][1]["module_type"] == "General"
+    assert sample["rows"][1]["timestamp"] is None
     assert (await client.get("/admin/reviews", headers=admin)).json()["data"] == []
 
     # Confirmation validates all uploaded rows again, even beyond the preview sample.
@@ -188,7 +196,11 @@ async def test_valid_csv_preview_and_confirmation(client, api_database, identiti
     before = datetime.now(UTC)
     confirmed = await import_call(client, "confirm", admin, upload)
     assert confirmed.status_code == 200
-    assert confirmed.json()["data"] == {"count": 54}
+    assert confirmed.json()["data"] == {
+        "count": 54,
+        "module_counts": {"M01": 1, "General": 1, "M02": 52},
+        "unanalyzed_count": 54,
+    }
     after = datetime.now(UTC)
     new_admin = (await login(client, "admin@example.com", PASSWORD)).json()["data"]
     results = (await client.get("/admin/reviews", headers=bearer_headers(new_admin))).json()["data"]
@@ -201,6 +213,12 @@ async def test_valid_csv_preview_and_confirmation(client, api_database, identiti
     assert len(owner_result) == 53
     found = next(row for row in owner_result if row["module_type"] == "M01")
     assert found["review_text"] == text and found["timestamp"] == "2026-07-30T03:10:00Z"
+
+    repeated = await import_call(client, "confirm", admin, upload)
+    assert repeated.status_code == 200 and repeated.json() == confirmed.json()
+    async with api_database() as session:
+        assert await session.scalar(select(func.count()).select_from(Review)) == 108
+        assert await session.scalar(select(func.count()).select_from(ImportReceipt)) == 0
 
 
 async def test_confirm_rechecks_account_existence(client, api_database, identities):
@@ -215,3 +233,138 @@ async def test_confirm_rechecks_account_existence(client, api_database, identiti
     assert confirmed.json()["errors"][0]["field"] == "row.2.user_id"
     async with api_database() as session:
         assert await session.scalar(select(func.count()).select_from(Review)) == 0
+
+
+async def test_keyed_confirmation_replays_exact_result_per_admin(client, api_database, identities):
+    owner_id, owner = identities["owner"]
+    admin_id, admin = identities["admin"]
+    key = uuid4()
+    upload = csv_upload([(owner_id, "Review", "", ""), (owner_id, "Second", "M01", "")])
+    first = await import_call(client, "confirm", admin, upload, key=key)
+    assert first.status_code == 200
+    assert first.json()["data"] == {
+        "count": 2,
+        "module_counts": {"General": 1, "M01": 1},
+        "unanalyzed_count": 2,
+    }
+    original_reviews = (await client.get("/reviews/me", headers=owner)).json()["data"]
+    assert len(original_reviews) == 2
+    assert len({review["timestamp"] for review in original_reviews}) == 1
+
+    renewed_admin = (await login(client, "admin@example.com", PASSWORD)).json()["data"]
+    retry = await import_call(client, "confirm", bearer_headers(renewed_admin), upload, key=key)
+    assert retry.status_code == 200 and retry.json() == first.json()
+    assert (await client.get("/reviews/me", headers=owner)).json()["data"] == original_reviews
+
+    changed = {**upload, "content": upload["content"].removeprefix(b"\xef\xbb\xbf")}
+    changed_preview = await import_call(client, "preview", admin, changed)
+    original_preview = await import_call(client, "preview", admin, upload)
+    assert changed_preview.status_code == 200 and changed_preview.json() == original_preview.json()
+    conflict = await import_call(client, "confirm", admin, changed, key=key)
+    assert conflict.status_code == 409
+    assert conflict.json()["code"] == "SYS_409_CONFLICT"
+    malformed = await import_call(client, "confirm", admin, upload, key="not-a-uuid")
+    assert malformed.status_code == 422
+
+    async with api_database.begin() as session:
+        receipt = await session.get(ImportReceipt, (admin_id, key))
+        assert receipt.content_digest == sha256(upload["content"]).hexdigest()
+        assert receipt.result == first.json()["data"]
+        await create_account(
+            SqlAlchemyUserRepository(session),
+            "other-admin",
+            "second@example.com",
+            PASSWORD,
+            UserRole.ADMIN,
+        )
+    another_admin = (await login(client, "second@example.com", PASSWORD)).json()["data"]
+    separate = await import_call(client, "confirm", bearer_headers(another_admin), changed, key=key)
+    assert separate.status_code == 200
+    assert separate.json() == first.json()
+    assert len((await client.get("/reviews/me", headers=owner)).json()["data"]) == 4
+
+
+async def test_keyed_confirmation_rolls_back_receipt_and_rows(
+    client, api_database, identities, monkeypatch
+):
+    owner_id, _ = identities["owner"]
+    _, admin = identities["admin"]
+    key = uuid4()
+    bad = csv_upload([(owner_id, " ", "", "")])
+    assert (await import_call(client, "confirm", admin, bad, key=key)).status_code == 422
+
+    good = csv_upload([(owner_id, "Review", "", "")])
+    insert = SqlAlchemyReviewRepository.insert_bulk
+
+    async def fail_after_insert(self, rows):
+        await insert(self, rows)
+        raise RuntimeError("test failure before confirmation commits")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(SqlAlchemyReviewRepository, "insert_bulk", fail_after_insert)
+        with pytest.raises(RuntimeError, match="test failure before confirmation commits"):
+            await import_call(client, "confirm", admin, good, key=key)
+    async with api_database() as session:
+        for model in (Review, ImportReceipt):
+            assert await session.scalar(select(func.count()).select_from(model)) == 0
+
+    retry = await import_call(client, "confirm", admin, good, key=key)
+    assert retry.status_code == 200 and retry.json()["data"]["count"] == 1
+
+
+@pytest.mark.parametrize("engine", ["postgres"], indirect=True)
+@pytest.mark.parametrize("same_bytes", [True, False])
+async def test_concurrent_keyed_confirmation(
+    client, api_database, identities, monkeypatch, same_bytes
+):
+    owner_id, _ = identities["owner"]
+    _, admin = identities["admin"]
+    key = uuid4()
+    upload = csv_upload([(owner_id, "First confirmation", "M03", "")])
+    concurrent_upload = (
+        upload if same_bytes else csv_upload([(owner_id, "Different confirmation", "M06", "")])
+    )
+    claimed = asyncio.Event()
+    release = asyncio.Event()
+    insert = SqlAlchemyReviewRepository.insert_bulk
+
+    async def hold_claim(self, rows):
+        claimed.set()
+        await release.wait()
+        await insert(self, rows)
+
+    monkeypatch.setattr(SqlAlchemyReviewRepository, "insert_bulk", hold_claim)
+    first = asyncio.create_task(import_call(client, "confirm", admin, upload, key=key))
+    second = None
+    try:
+        async with asyncio.timeout(5):
+            await claimed.wait()
+            second = asyncio.create_task(
+                import_call(client, "confirm", admin, concurrent_upload, key=key)
+            )
+            while True:
+                async with api_database() as session:
+                    blocked = await session.scalar(
+                        text(
+                            "SELECT EXISTS (SELECT FROM pg_stat_activity "
+                            "WHERE datname = current_database() AND wait_event_type = 'Lock' "
+                            "AND query LIKE 'INSERT INTO review_import_receipts%')"
+                        )
+                    )
+                if blocked:
+                    break
+                await asyncio.sleep(0.01)
+    finally:
+        release.set()
+        responses = await asyncio.gather(*(task for task in (first, second) if task is not None))
+
+    initial, concurrent = responses
+    assert initial.status_code == 200
+    if same_bytes:
+        assert concurrent.status_code == 200 and concurrent.json() == initial.json()
+    else:
+        assert concurrent.status_code == 409
+    async with api_database() as session:
+        stored = (await session.scalars(select(Review))).one()
+        assert stored.content == "First confirmation"
+        assert await session.scalar(select(func.count()).select_from(ImportReceipt)) == 1

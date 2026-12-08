@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends, Request
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Header, Request
 
 from backend.auth.dependencies import require_admin, require_user
 from backend.auth.schemas import UserPublic
@@ -10,7 +12,7 @@ from backend.reviews.imports import confirm_import, validate_import
 from backend.reviews.models import Review
 from backend.reviews.modules import ReviewModule
 from backend.reviews.repository import SqlAlchemyReviewRepository
-from backend.reviews.schemas import MAX_ID, ImportCount, ImportPreview, ReviewCreate, ReviewPublic
+from backend.reviews.schemas import MAX_ID, ImportPreview, ImportResult, ReviewCreate, ReviewPublic
 
 PROTECTED_ERRORS = {
     AuthStatus.INVALID_TOKEN.http_status: {"model": ErrorResponse},
@@ -106,10 +108,18 @@ async def preview(
     return ApiResponse.from_status(SystemStatus.OK, ImportPreview(count=len(rows), rows=rows[:50]))
 
 
-@admin_router.post("/imports/confirm", responses=CSV_ERRORS, openapi_extra=CSV_BODY)
+@admin_router.post(
+    "/imports/confirm",
+    responses={**CSV_ERRORS, SystemStatus.CONFLICT.http_status: {"model": ErrorResponse}},
+    openapi_extra=CSV_BODY,
+)
 async def confirm(
     content: bytes = Depends(csv_content),
+    admin: UserPublic = Depends(require_admin),
     reviews: SqlAlchemyReviewRepository = Depends(get_review_repository),
-) -> ApiResponse[ImportCount]:
-    count = await confirm_import(content, reviews)
-    return ApiResponse.from_status(SystemStatus.OK, ImportCount(count=count))
+    idempotency_key: UUID | None = Header(default=None, alias="Idempotency-Key"),
+) -> ApiResponse[ImportResult]:
+    result = await confirm_import(
+        content, reviews, admin_id=admin.id, idempotency_key=idempotency_key
+    )
+    return ApiResponse.from_status(SystemStatus.OK, result)

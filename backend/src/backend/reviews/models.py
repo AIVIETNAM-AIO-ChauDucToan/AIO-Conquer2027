@@ -1,7 +1,9 @@
 from datetime import datetime
 from decimal import Decimal
+from uuid import UUID
 
 from sqlalchemy import (
+    JSON,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -11,6 +13,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    Uuid,
     false,
     func,
 )
@@ -56,3 +59,14 @@ class ReviewKeyword(Base):
     review_id: Mapped[int] = mapped_column(ID_TYPE, ForeignKey("reviews.id", ondelete="CASCADE"))
     term: Mapped[str] = mapped_column(String(100))
     weight: Mapped[Decimal] = mapped_column(Numeric(8, 6))
+
+
+class ImportReceipt(Base):
+    __tablename__ = "review_import_receipts"
+
+    admin_id: Mapped[int] = mapped_column(
+        ID_TYPE, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    idempotency_key: Mapped[UUID] = mapped_column(Uuid(), primary_key=True)
+    content_digest: Mapped[str] = mapped_column(String(64))
+    result: Mapped[dict[str, object] | None] = mapped_column(JSON)

@@ -3,13 +3,19 @@ from collections.abc import Iterable
 from decimal import Decimal
 from itertools import batched
 from typing import TypedDict
+from uuid import UUID
 
 from sqlalchemy import delete, func, insert, select, update
 
 from backend.auth.models import User
 from backend.core.enums import SentimentLabel
-from backend.core.repository import BaseRepository, SqlAlchemyRepository, savepoint
-from backend.reviews.models import Review, ReviewKeyword
+from backend.core.repository import (
+    BaseRepository,
+    DuplicateRecordError,
+    SqlAlchemyRepository,
+    savepoint,
+)
+from backend.reviews.models import ImportReceipt, Review, ReviewKeyword
 
 Keywords = Iterable[tuple[str, Decimal | float]]
 
@@ -118,6 +124,24 @@ class SqlAlchemyReviewRepository(SqlAlchemyRepository[Review, int], ReviewReposi
 
     async def insert_bulk(self, rows: list[dict[str, object]]) -> None:
         await self.session.execute(insert(Review), rows)
+
+    async def claim_import(
+        self, admin_id: int, key: UUID, content_digest: str
+    ) -> ImportReceipt | None:
+        receipt = ImportReceipt(
+            admin_id=admin_id, idempotency_key=key, content_digest=content_digest
+        )
+        try:
+            # A matching uncommitted insert waits on the composite primary key.
+            async with savepoint(self.session):
+                self.session.add(receipt)
+                await self.session.flush()
+        except DuplicateRecordError:
+            return None
+        return receipt
+
+    async def get_import_receipt(self, admin_id: int, key: UUID) -> ImportReceipt | None:
+        return await self.session.get(ImportReceipt, (admin_id, key))
 
     async def _set_deleted(self, review_id: int, flag: bool, user_id: int | None = None) -> bool:
         stmt = (

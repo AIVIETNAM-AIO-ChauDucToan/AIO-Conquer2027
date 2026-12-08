@@ -58,12 +58,15 @@ class ImportRow(BaseResponse):
     user_id: int
     review_text: str
     module_type: ReviewModule
-    timestamp: datetime
+    timestamp: datetime | None
 
 
-class ImportCount(BaseResponse):
+class ImportPreview(BaseResponse):
     count: int
-
-
-class ImportPreview(ImportCount):
     rows: list[ImportRow]
+
+
+class ImportResult(BaseResponse):
+    count: int
+    module_counts: dict[ReviewModule, int]
+    unanalyzed_count: int

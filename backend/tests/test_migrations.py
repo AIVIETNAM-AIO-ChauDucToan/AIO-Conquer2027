@@ -45,6 +45,7 @@ async def test_migration_cycle(migration_engine, monkeypatch):
             "users",
             "reviews",
             "review_keywords",
+            "review_import_receipts",
         }
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"

@@ -1,13 +1,16 @@
 import csv
+from collections import Counter
 from datetime import UTC, datetime
+from hashlib import sha256
 from io import StringIO
+from uuid import UUID
 
 from backend.core.exceptions import AppError
 from backend.core.schemas import ErrorDetail
 from backend.core.status_codes import SystemStatus
 from backend.reviews.modules import ReviewModule
 from backend.reviews.repository import SqlAlchemyReviewRepository
-from backend.reviews.schemas import MAX_ID, ImportRow, as_utc, valid_review_text
+from backend.reviews.schemas import MAX_ID, ImportResult, ImportRow, as_utc, valid_review_text
 
 REQUIRED_HEADERS = ("user_id", "review_text", "module_type", "timestamp")
 
@@ -24,9 +27,7 @@ def _row_error(line: int, field: str, message: str) -> ErrorDetail:
     return ErrorDetail(field=f"row.{line}.{field}", type="invalid_value", message=message)
 
 
-def _parse_row(
-    raw: dict[str, str], line: int, import_time: datetime, errors: list[ErrorDetail]
-) -> ImportRow | None:
+def _parse_row(raw: dict[str, str], line: int, errors: list[ErrorDetail]) -> ImportRow | None:
     initial_errors = len(errors)
     user_id = 0
     value = raw["user_id"].strip()
@@ -45,7 +46,7 @@ def _parse_row(
     if module not in ReviewModule:
         errors.append(_row_error(line, "module_type", "Choose General or a module from M01 to M10"))
 
-    timestamp = import_time
+    timestamp = None
     value = raw["timestamp"].strip()
     if value:
         try:
@@ -60,9 +61,7 @@ def _parse_row(
     )
 
 
-def _parse_csv(
-    content: bytes, import_time: datetime
-) -> tuple[list[tuple[int, ImportRow]], list[ErrorDetail]]:
+def _parse_csv(content: bytes) -> tuple[list[tuple[int, ImportRow]], list[ErrorDetail]]:
     try:
         decoded = content.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -104,7 +103,7 @@ def _parse_csv(
         if len(fields) != len(headers):
             errors.append(_row_error(line, "columns", "Match the number of columns in the header"))
             continue
-        parsed = _parse_row(dict(zip(headers, fields, strict=True)), line, import_time, errors)
+        parsed = _parse_row(dict(zip(headers, fields, strict=True)), line, errors)
         if parsed is not None:
             rows.append((line, parsed))
 
@@ -118,7 +117,7 @@ def _parse_csv(
 async def validate_import(
     content: bytes, reviews: SqlAlchemyReviewRepository, *, confirm: bool
 ) -> list[ImportRow]:
-    rows, errors = _parse_csv(content, datetime.now(UTC))
+    rows, errors = _parse_csv(content)
     known_users = await reviews.existing_author_ids(
         {row.user_id for _, row in rows}, lock=confirm and not errors
     )
@@ -130,17 +129,49 @@ async def validate_import(
     return [row for _, row in rows]
 
 
-async def confirm_import(content: bytes, reviews: SqlAlchemyReviewRepository) -> int:
+async def _save_import(content: bytes, reviews: SqlAlchemyReviewRepository) -> ImportResult:
     rows = await validate_import(content, reviews, confirm=True)
+    save_time = datetime.now(UTC)
     await reviews.insert_bulk(
         [
             {
                 "user_id": row.user_id,
                 "content": row.review_text,
                 "module_type": row.module_type,
-                "created_at": row.timestamp,
+                "created_at": row.timestamp or save_time,
             }
             for row in rows
         ]
     )
-    return len(rows)
+    return ImportResult(
+        count=len(rows),
+        module_counts=dict(Counter(row.module_type for row in rows)),
+        unanalyzed_count=len(rows),
+    )
+
+
+async def confirm_import(
+    content: bytes,
+    reviews: SqlAlchemyReviewRepository,
+    *,
+    admin_id: int,
+    idempotency_key: UUID | None,
+) -> ImportResult:
+    if idempotency_key is None:
+        return await _save_import(content, reviews)
+
+    digest = sha256(content).hexdigest()
+    receipt = await reviews.claim_import(admin_id, idempotency_key, digest)
+    if receipt is None:
+        previous = await reviews.get_import_receipt(admin_id, idempotency_key)
+        if previous is None or previous.result is None:
+            raise RuntimeError("Import confirmation receipt was not available after a conflict")
+        if previous.content_digest != digest:
+            raise AppError(
+                SystemStatus.CONFLICT, "Idempotency-Key was used with different CSV bytes"
+            )
+        return ImportResult.model_validate(previous.result)
+
+    result = await _save_import(content, reviews)
+    receipt.result = result.model_dump(mode="json")
+    return result
