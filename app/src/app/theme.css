@@ -148,11 +148,9 @@
 .st-key-import_review small {color:#667085;font-size:12px}
 .review-stats {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr));gap:8px;margin:4px 0 10px}
 .review-stats > div {display:flex;align-items:center;gap:10px;border:1px solid #e4e7ec;border-radius:10px;padding:12px 14px;background:#fafbfc}
-.review-stats > div:first-child {background:#edf9f2;border-color:#b8e6cb}
-.review-stats > div:last-child {background:#fef2f2;border-color:#fecaca}
+.review-stats > .review-stat-success {background:#edf9f2;border-color:#b8e6cb}
 .review-stats i {font:normal 20px sans-serif;color:#ac6500}
-.review-stats > div:first-child i {color:#139b4a}
-.review-stats > div:last-child i {color:#c53c3c}
+.review-stats > .review-stat-success i {color:#139b4a}
 .review-stats strong,.review-stats small {display:block}
 .review-stats strong {font-size:20px}
 .review-scroll {overflow-x:auto;border:1px solid #e4e7ec;border-radius:9px}
@@ -179,12 +177,6 @@
 .done-hero p {margin:6px 0 10px;color:#475467;font-size:14px}
 .done-hero span {display:inline-block;border-radius:20px;padding:4px 10px;font-size:12px;font-weight:600}
 .done-hero .saved {background:#edf9f2;color:#12723e}
-.done-hero .quick {background:#fffbeb;color:#92400e}
-.done-stats > div:not(:first-child) {background:#fff;border-color:#e4e7ec}
-.done-stats.has-negative > div:last-child {background:#fef2f2;border-color:#fecaca}
-.done-stats i {color:#667085}
-.done-stats > div:nth-child(3) i {color:#139b4a}
-.done-stats small,.done-stats em,.done-group small {color:#667085;line-height:1.4;font-size:12px;font-weight:400;font-style:normal}
 .done-summary {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));background:#fafbfc;border:1px solid #eef0f3;border-radius:10px}
 .done-summary section {padding:16px}
 .done-summary section + section {border-left:1px solid #eef0f3}
@@ -199,7 +191,6 @@
 @media(max-width:720px){
   .done-summary {grid-template-columns:1fr}
   .done-summary section + section {border-left:0;border-top:1px solid #eef0f3}
-  .done-stats {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 
 .st-key-student_form, [class*="st-key-recent_card_"] {

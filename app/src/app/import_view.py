@@ -1,10 +1,11 @@
 from html import escape
+from uuid import uuid4
 
 import streamlit as st
 
 from app.auth_client import ApiError, SessionExpired
 from app.navigation import DASHBOARD, FEEDBACK_DETAIL
-from app.review_data import CSV_FIELDS, GENERAL, csv_bytes, module_label
+from app.review_data import CSV_FIELDS, GENERAL, UNLABELED, csv_bytes, module_label
 from app.session_ui import api_request
 
 
@@ -14,7 +15,7 @@ def _count(value):
 
 def _reset():
     s = st.session_state
-    for key in ("import_bytes", "import_name", "import_preview", "import_saved_count", "import_error"):
+    for key in ("import_bytes", "import_name", "import_preview", "import_key", "import_result", "import_error"):
         s.pop(key, None)
 
 
@@ -44,7 +45,12 @@ def _preview(name, contents):
     except ApiError as exc:
         _show_error(exc)
         return
-    st.session_state.update(import_name=name, import_bytes=contents, import_preview=preview)
+    st.session_state.update(
+        import_name=name,
+        import_bytes=contents,
+        import_preview=preview,
+        import_key=str(uuid4()),
+    )
     st.rerun()
 
 
@@ -52,7 +58,8 @@ def _confirm():
     s = st.session_state
     try:
         result = api_request(
-            "POST", "/admin/imports/confirm", content=s.import_bytes, headers={"Content-Type": "text/csv"},
+            "POST", "/admin/imports/confirm", content=s.import_bytes,
+            headers={"Content-Type": "text/csv", "Idempotency-Key": s.import_key},
         )
     except SessionExpired:
         st.rerun()
@@ -61,7 +68,7 @@ def _confirm():
             _reset()
         s.import_error = exc
         st.rerun()
-    s.import_saved_count = result["count"]
+    s.import_result = result
     st.rerun()
 
 
@@ -69,10 +76,11 @@ def _review_table(preview):
     rows = []
     for index, row in enumerate(preview[:5], 1):
         module = escape(module_label(row["module_type"]))
+        timestamp = row["timestamp"] if row["timestamp"] is not None else "Lúc xác nhận lưu"
         rows.append(
             f'<tr><td>{index}</td><td>{escape(row["review_text"])}</td>'
             f'<td>{escape(str(row["user_id"]))}</td><td><span class="urgent-module">{module}</span></td>'
-            f'<td>{escape(row["timestamp"] or "Lúc import")}</td></tr>'
+            f'<td>{escape(timestamp)}</td></tr>'
         )
     if not rows:
         rows.append('<tr><td colspan="5">Không có dòng hợp lệ.</td></tr>')
@@ -88,7 +96,7 @@ def _render_review(s):
         with st.container(horizontal=True, vertical_alignment="center"):
             st.html(f'<h3>Kiểm tra dữ liệu</h3><small>▤ &nbsp;{escape(s.import_name)} · {count} dòng</small>')
             st.button("Chọn file khác", type="tertiary", on_click=_reset)
-        st.html(f'<div class="review-stats"><div><i aria-hidden="true">✓</i>'
+        st.html(f'<div class="review-stats"><div class="review-stat-success"><i aria-hidden="true">✓</i>'
                 f'<span><strong>{count}</strong><small>Hợp lệ</small></span></div></div>')
         st.html(f'<h4>Xem trước dữ liệu hợp lệ</h4><small>Hiển thị {min(5, len(preview["rows"]))} trên {count} dòng</small>')
         _review_table(preview["rows"])
@@ -100,14 +108,30 @@ def _render_review(s):
 
 
 def _render_complete(s):
-    count = _count(s.import_saved_count)
+    result = s.import_result
+    count = _count(result["count"])
+    unanalyzed = result["unanalyzed_count"]
+    analyzed = result["count"] - unanalyzed
     source = escape(s.import_name)
     with st.container(key="import_done"):
         st.html('<header class="done-hero"><b aria-hidden="true">✓</b><h2>Import hoàn tất!</h2>'
                 f'<p>{count} feedback từ {source} đã được lưu và cập nhật lên Dashboard.</p>'
                 '<span class="saved">Đã lưu vào hệ thống</span></header>')
-        st.html(f'<div class="review-stats done-stats"><div><i aria-hidden="true">✓</i>'
+        st.html('<div class="review-stats"><div class="review-stat-success"><i aria-hidden="true">✓</i>'
                 f'<span><strong>{count}</strong><small>Đã lưu</small></span></div></div>')
+        statuses = (("Đã phân tích", analyzed, "#139b4a"), (UNLABELED, unanalyzed, "#cbd5e1"))
+        segments = "".join(f'<i style="flex:{total};background:{color}"></i>'
+                           for _, total, color in statuses if total)
+        legend = "".join(f'<span><i style="background:{color}"></i>{label} · {_count(total)}</span>'
+                         for label, total, color in statuses)
+        modules = "".join(
+            f'<span class="urgent-module">{escape(module_label(module))} · {_count(total)}</span>'
+            for module, total in sorted(result["module_counts"].items())
+        )
+        st.html('<div class="done-summary"><section><h3>Phân bố sentiment</h3>'
+                f'<div class="done-bar" aria-hidden="true">{segments}</div>'
+                f'<div class="done-legend">{legend}</div></section>'
+                f'<section><h3>Module</h3><div class="done-group">{modules}</div></section></div>')
         with st.container(key="done_actions", horizontal=True, vertical_alignment="center"):
             with st.container(horizontal=True, width="content"):
                 st.button("Nhập dữ liệu khác", icon=":material/upload_file:", on_click=_reset)
@@ -129,7 +153,7 @@ def render_import(user_id):
     with action.container(horizontal=True, horizontal_alignment="right"):
         st.download_button("Tải file mẫu", sample, "feedback_mau.csv", "text/csv", icon=":material/description:")
     step = 1
-    if "import_saved_count" in s:
+    if "import_result" in s:
         step = 3
     elif "import_preview" in s:
         step = 2
