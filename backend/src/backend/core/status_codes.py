@@ -17,6 +17,7 @@ class SystemStatus:
     METHOD_NOT_ALLOWED: Final[StatusCode] = StatusCode(
         "SYS_405_METHOD_NOT_ALLOWED", 405, "Method not allowed"
     )
+    CONFLICT: Final[StatusCode] = StatusCode("SYS_409_CONFLICT", 409, "Resource conflict")
     UNSUPPORTED_MEDIA_TYPE: Final[StatusCode] = StatusCode(
         "SYS_415_UNSUPPORTED_MEDIA_TYPE", 415, "Unsupported media type"
     )

@@ -8,6 +8,7 @@ Alembic manages the PostgreSQL schema. `init.sql` remains as a legacy SQL refere
 | `auth_sessions` | `id`, `user_id`, `access_digest`, `refresh_digest`, `access_expires_at`, `refresh_expires_at` | `user_id` → `users.id`; token digests are unique |
 | `reviews` | `id`, `user_id`, `content`, `module_type`, `seed_source_id`, `rating`, `is_deleted`, `created_at`, `topic`, `sentiment`, `sentiment_score`, `model_version` | `user_id` → `users.id`; `module_type` defaults to General; seeded rows have a unique source ID; `rating` is 1–5 or NULL; `sentiment_score` is between -1 and 1 |
 | `review_keywords` | `id`, `review_id`, `term`, `weight` | `review_id` → `reviews.id`; one row per `(review_id, term)` |
+| `review_import_receipts` | `admin_id`, `idempotency_key`, `content_digest`, `result` | `admin_id` → `users.id`; one receipt per admin and confirmation UUID. The receipt and its reviews commit together. |
 
 [Shared backend enums](../backend/src/backend/core/enums.py) (`UserRole`, `TopicLabel`, and `SentimentLabel`) correspond to `user_role` (`user`, `admin`), `topic_label` (`lecturer`, `curriculum`, `facility`, `others`), `sentiment_label` (`positive`, `neutral`, `negative`).
 

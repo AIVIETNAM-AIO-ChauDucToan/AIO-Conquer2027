@@ -82,15 +82,20 @@ The API and database share the lowercase values defined in `src/backend/core/enu
 | `DELETE /reviews/{id}` | Soft-deletes a review owned by the signed-in account and returns 204. A missing, deleted, or other account's review returns 404. |
 | `GET /admin/reviews` | Lists active reviews for admins. Optional `module_type` selects one module. Omit it to list every module. |
 | `POST /admin/imports/preview` | Validates the uploaded CSV and returns `data.count` and up to 50 rows in `data.rows`. |
-| `POST /admin/imports/confirm` | Validates the CSV again, saves it in a single transaction, and returns `data.count`. |
+| `POST /admin/imports/confirm` | Validates and saves the CSV in a single transaction. Returns `data.count`, `data.module_counts` across all imported rows, and `data.unanalyzed_count`. |
 
 Send the original UTF-8 CSV bytes with `Content-Type: text/csv` for both import calls.
 Include `user_id,review_text,module_type,timestamp` in the header. Each row needs an
 existing user and nonblank review text. Valid modules are General and M01 through
 M10. A blank module means General. Use ISO 8601 timestamps. Values without an offset
-are interpreted as UTC, and a blank timestamp takes the confirmation time when
-saved. API timestamps are returned in UTC. A 422 identifies missing headers or
+are interpreted as UTC. A blank timestamp appears as `null` in preview and takes
+the save time on confirmation. API timestamps are returned in UTC. A 422 identifies missing headers or
 invalid rows with fields such as `header.user_id` and `row.4.timestamp`.
+
+For retry-safe confirmation, generate a UUID for the selected preview and send it
+as `Idempotency-Key` on each confirmation attempt. The same admin, key, and exact
+CSV bytes return the original result. Changing the bytes for a used key returns
+409. A request without the header runs as a separate import.
 
 ## Database migrations
 
@@ -106,7 +111,8 @@ uv run --env-file ../.env alembic current
 
 On a fresh database, revision 0001 creates the tables, 0002 seeds the admin, and
 0003 seeds the regular user. Revision 0004 adds review modules and source IDs.
-Existing reviews are assigned to General. Revision 0005 adds bearer sessions.
+Existing reviews are assigned to General. Revision 0005 adds bearer sessions and
+0006 adds review import receipts.
 Alembic records the current revision in
 `alembic_version` and applies only pending revisions on subsequent runs. API startup
 opens the database engine. Run the upgrade explicitly after pulling new migrations.
