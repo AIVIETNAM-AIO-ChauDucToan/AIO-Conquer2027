@@ -45,9 +45,12 @@ ENGLISH_GLOSSARY = {
     "good": "tốt",
     "bad": "tệ",
 }
+_ENGLISH_TERMS = tuple(ENGLISH_GLOSSARY)
 _ENGLISH_PATTERN = re.compile(
-    r"(?<!\w)(?:" + "|".join(map(re.escape, ENGLISH_GLOSSARY)) + r")(?!\w)", re.IGNORECASE
+    r"(?<!\w)(?:" + "|".join(f"({re.escape(term)})" for term in _ENGLISH_TERMS) + r")(?!\w)",
+    re.IGNORECASE,
 )
+_FORMULA_PREFIX = re.compile(r"^[\s\ufeff]*[=+\-@＝＋－＠\t\r\n]")
 
 
 def module_label(code):
@@ -60,7 +63,8 @@ def module_option(code):
 
 
 def english_matches(text):
-    return _ENGLISH_PATTERN.finditer(text)
+    for match in _ENGLISH_PATTERN.finditer(text):
+        yield match, _ENGLISH_TERMS[match.lastindex - 1]
 
 
 def ordered_reviews(rows):
@@ -78,7 +82,7 @@ def admin_rows(reviews):
             SENTIMENT_LABELS.get(review["sentiment"], UNLABELED),
             None,
             TOPIC_LABELS.get(review["topic"], ""),
-            len({match.group().lower() for match in english_matches(review["review_text"])}),
+            len({term for _, term in english_matches(review["review_text"])}),
         ]
         for review in ordered_reviews(reviews)
     ]
@@ -90,3 +94,23 @@ def csv_bytes(header, rows):
     writer.writerow(header)
     writer.writerows(rows)
     return buffer.getvalue().encode("utf-8-sig")
+
+
+def _spreadsheet_literal(value):
+    if isinstance(value, str) and _FORMULA_PREFIX.match(value):
+        return "'" + value
+    return value
+
+
+def spreadsheet_csv_bytes(header, rows):
+    return csv_bytes(
+        map(_spreadsheet_literal, header),
+        (map(_spreadsheet_literal, row) for row in rows),
+    )
+
+
+def imported_csv_export(content):
+    # Confirmation always uses the original bytes. Only the download is escaped.
+    with io.StringIO(content.decode("utf-8-sig"), newline="") as source:
+        reader = csv.reader(source)
+        return spreadsheet_csv_bytes(next(reader), reader)

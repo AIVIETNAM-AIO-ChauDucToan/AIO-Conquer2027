@@ -1,9 +1,10 @@
+from datetime import UTC, datetime
 from html import escape
 
 import streamlit as st
 
 from app.auth_client import ApiError, SessionExpired
-from app.feedback_time import age_label, elapsed_since
+from app.feedback_time import age_label
 from app.navigation import SUBMIT_FEEDBACK
 from app.review_data import MODULE_ORDER, module_label, module_option
 from app.session_ui import api_request
@@ -97,12 +98,13 @@ def render_my_feedback(reviews, go):
             s.my_fb_page = 1
         page = st.pagination(page_count, key="my_fb_page") if page_count > 1 else 1
 
+        now = datetime.now(UTC)
         for item in items[(page - 1) * page_size:page * page_size]:
             item_id = item["id"]
             with st.container(border=True, key=f"my_fb_card_{item_id}"):
                 with st.container(horizontal=True, vertical_alignment="center", key=f"my_fb_top_{item_id}"):
                     st.badge(module_label(item["module_type"]), color="green")
-                    st.caption(f':material/schedule: {age_label(elapsed_since(item["timestamp"]))}')
+                    st.caption(f':material/schedule: {age_label(item["timestamp"], now)}')
                 st.html(f'<p class="my-fb-body">{escape(item["review_text"])}</p>')
                 if s.get("deleting_fb") == item_id:
                     with st.container(horizontal=True, vertical_alignment="center", key=f"my_fb_confirm_{item_id}"):

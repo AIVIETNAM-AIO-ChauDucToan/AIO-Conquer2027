@@ -5,7 +5,7 @@ import streamlit as st
 
 from app.auth_client import ApiError, SessionExpired
 from app.navigation import DASHBOARD, FEEDBACK_DETAIL
-from app.review_data import CSV_FIELDS, GENERAL, UNLABELED, csv_bytes, module_label
+from app.review_data import CSV_FIELDS, GENERAL, UNLABELED, csv_bytes, imported_csv_export, module_label
 from app.session_ui import api_request
 
 
@@ -135,7 +135,7 @@ def _render_complete(s):
         with st.container(key="done_actions", horizontal=True, vertical_alignment="center"):
             with st.container(horizontal=True, width="content"):
                 st.button("Nhập dữ liệu khác", icon=":material/upload_file:", on_click=_reset)
-                st.download_button("Tải CSV nguồn", s.import_bytes, s.import_name, "text/csv",
+                st.download_button("Tải CSV đã nhập", imported_csv_export(s.import_bytes), s.import_name, "text/csv",
                                    icon=":material/download:", on_click="ignore")
             with st.container(horizontal=True, width="content"):
                 st.button("Xem Feedback chi tiết", icon=":material/forum:",

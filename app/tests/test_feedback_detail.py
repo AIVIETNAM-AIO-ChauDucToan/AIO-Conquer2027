@@ -6,7 +6,7 @@ from login_helper import app_fixture, review, sign_in
 class FeedbackDetailTest(unittest.TestCase):
     def setUp(self):
         reviews = [
-            review(1, "The mentor gave useful advice.", sentiment="negative", topic="lecturer"),
+            review(1, "The mentor gave useful WİFİ advice.", sentiment="negative", topic="lecturer"),
             review(2, "Another feedback", sentiment="positive"),
             *(review(i, f"Feedback {i}") for i in range(3, 7)),
         ]
@@ -28,5 +28,7 @@ class FeedbackDetailTest(unittest.TestCase):
         self.assertEqual(app.session_state["selected"], "#1")
         html = "\n".join(item.body for item in app.get("html"))
         self.assertIn("trợ giảng", html)
+        self.assertIn("WİFİ", html)
+        self.assertIn("mạng wifi", html)
         self.assertFalse(any(button.label == "Chỉnh sửa" for button in app.button))
         self.assertFalse(app.exception)

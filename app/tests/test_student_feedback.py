@@ -1,3 +1,4 @@
+from datetime import UTC, datetime, timedelta
 import unittest
 
 from login_helper import app_fixture, review, sign_in
@@ -30,4 +31,22 @@ class StudentFeedbackTest(unittest.TestCase):
         app.button(key="confirm_del_1").click().run()
         self.assertNotIn(1, [row["id"] for row in api.rows])
         self.assertTrue(app.success)
+        self.assertFalse(app.exception)
+
+    def test_future_review_is_dated_in_history_and_excluded_from_recent(self):
+        now = datetime.now(UTC)
+        future = now + timedelta(days=2)
+        rows = [
+            review(1, "Future seed review", timestamp=future.isoformat()),
+            review(2, "Recent learner submission", timestamp=now.isoformat()),
+        ]
+        app, store, _, _ = self.enterContext(app_fixture(rows))
+        sign_in(app, store, "user")
+        recent = [item.body for item in app.get("html") if 'class="recent-message"' in item.body]
+        self.assertEqual(len(recent), 1)
+        self.assertIn("Recent learner submission", recent[0])
+
+        app.button(key="history_toggle").click().run()
+        self.assertIn("Future seed review", "\n".join(item.body for item in app.get("html")))
+        self.assertTrue(any(future.strftime("%d/%m/%Y · %H:%M") in c.value for c in app.caption))
         self.assertFalse(app.exception)

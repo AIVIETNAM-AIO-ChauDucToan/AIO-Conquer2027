@@ -45,11 +45,11 @@ def _topic_pills_html(topic_value):
 def _highlight_english(text):
     parts, terms = [], {}
     cursor = 0
-    for match in english_matches(text):
-        term = match.group()
+    for match, term in english_matches(text):
+        surface = match.group()
         parts.append(escape(text[cursor:match.start()]))
-        parts.append(f'<mark class="hl-en">{escape(term)}</mark>')
-        terms.setdefault(term.lower(), term)
+        parts.append(f'<mark class="hl-en">{escape(surface)}</mark>')
+        terms.setdefault(term, surface)
         cursor = match.end()
     parts.append(escape(text[cursor:]))
     return "".join(parts), [(surface, ENGLISH_GLOSSARY[term]) for term, surface in terms.items()]
