@@ -203,9 +203,21 @@ for the PostgreSQL role.
 
 ## Demo feedback seed
 
-Use a dedicated PostgreSQL demo database. Set its `DATABASE_URL` and private
-default-account passwords before upgrading. From `backend/`, with those settings
-and `DEMO_MEMBER_PASSWORD` supplied in the environment, run:
+`just run` seeds feedback after database migrations and before starting the app.
+Run `just seed` to run the database steps on their own. For manual configuration,
+set `DEMO_MEMBER_PASSWORD` to a private value of 8 to 256 characters before
+creating demo accounts in a fresh database.
+
+The command reads from `dataset/raw_split` by default. Set `DEMO_DATASET_DIR` in
+`.env` to use another directory. To override either location for one run, pass the
+directory as an argument.
+
+```sh
+just seed /absolute/path/to/dataset/raw_split
+```
+
+For a separate PostgreSQL demo database, set its `DATABASE_URL` and account
+passwords in the environment. From `backend/`, run these commands.
 
 ```sh
 uv run --locked alembic upgrade head
@@ -215,7 +227,7 @@ uv run --locked python -m backend.seed_demo /absolute/path/to/dataset/raw_split
 The seed reads `train.csv`, `validation.csv`, and `test.csv` from that directory
 and assigns the 16,004 historical reviews to the configured default user. Keep the
 same `DEFAULT_USER_EMAIL` and `DEFAULT_USER_USERNAME` for migration and seed.
-It creates five users with a demo-only password you supply (8–256 characters).
+The seed also creates five users with `DEMO_MEMBER_PASSWORD`.
 
 | Name | Demo email |
 | --- | --- |

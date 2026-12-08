@@ -11,8 +11,42 @@ setup:
     @sh setup.sh
     @if [ -d .githooks ]; then git config --local core.hooksPath .githooks; fi
 
-# Start the whole app with `just run`. Open http://127.0.0.1:4173 after startup.
-run: db migrate && _serve
+# Prepare and start the local demo. Open http://127.0.0.1:4173 after startup.
+run: _local-env
+    @if ! command -v "{{uv}}" >/dev/null 2>&1; then sh setup.sh; fi
+    @just seed
+    @exec just _serve
+
+_local-env:
+    #!/bin/sh
+    set -eu
+    if [ -e .env ]; then
+        exit 0
+    fi
+    umask 077
+    mkdir -p .tools
+    temporary_env=$(mktemp .tools/local-env.XXXXXX)
+    trap 'rm -f "$temporary_env"' EXIT
+    db_port=${DB_PORT:-5433}
+    postgres_password=$(openssl rand -hex 24)
+    admin_password=$(openssl rand -hex 24)
+    user_password=$(openssl rand -hex 24)
+    member_password=$(openssl rand -hex 24)
+    database_url="postgresql://aio:$postgres_password@127.0.0.1:$db_port/aio"
+    {
+        printf 'DB_PORT=%s\n' "$db_port"
+        printf 'POSTGRES_PASSWORD=%s\n' "$postgres_password"
+        printf 'DATABASE_URL=%s\n' "$database_url"
+        printf 'TEST_DATABASE_URL=%s_test\n' "$database_url"
+        printf 'DEFAULT_ADMIN_PASSWORD=%s\n' "$admin_password"
+        printf 'DEFAULT_USER_PASSWORD=%s\n' "$user_password"
+        printf 'DEMO_MEMBER_PASSWORD=%s\n' "$member_password"
+    } > "$temporary_env"
+    if ln "$temporary_env" .env 2>/dev/null; then
+        echo "Created .env with private local database and sign-in passwords."
+    else
+        test -f .env
+    fi
 
 [parallel]
 _serve: api ui
@@ -36,6 +70,11 @@ db-down:
 # Apply pending Alembic database migrations.
 migrate:
     @"{{uv}}" run --locked --directory backend alembic upgrade head
+
+# Load historical feedback into the local database.
+[positional-arguments]
+seed dataset="": db migrate
+    @"{{uv}}" run --locked --project backend python -m backend.seed_demo -- "${1:-${DEMO_DATASET_DIR:-dataset/raw_split}}"
 
 # Show the current Alembic database revision.
 migrate-status:
