@@ -56,10 +56,12 @@ def _preview(name, contents):
 
 def _confirm():
     s = st.session_state
+    headers = {"Content-Type": "text/csv", "Idempotency-Key": s.import_key}
+    if default_timestamp := s.import_preview.get("default_timestamp"):
+        headers["Import-Default-Timestamp"] = default_timestamp
     try:
         result = api_request(
-            "POST", "/admin/imports/confirm", content=s.import_bytes,
-            headers={"Content-Type": "text/csv", "Idempotency-Key": s.import_key},
+            "POST", "/admin/imports/confirm", content=s.import_bytes, headers=headers,
         )
     except SessionExpired:
         st.rerun()
@@ -74,9 +76,10 @@ def _confirm():
 
 def _review_table(preview):
     rows = []
-    for index, row in enumerate(preview[:5], 1):
+    default_timestamp = preview.get("default_timestamp", "—")
+    for index, row in enumerate(preview["rows"][:5], 1):
         module = escape(module_label(row["module_type"]))
-        timestamp = row["timestamp"] if row["timestamp"] is not None else "Lúc xác nhận lưu"
+        timestamp = row["timestamp"] or default_timestamp
         rows.append(
             f'<tr><td>{index}</td><td>{escape(row["review_text"])}</td>'
             f'<td>{escape(str(row["user_id"]))}</td><td><span class="urgent-module">{module}</span></td>'
@@ -99,7 +102,7 @@ def _render_review(s):
         st.html(f'<div class="review-stats"><div class="review-stat-success"><i aria-hidden="true">✓</i>'
                 f'<span><strong>{count}</strong><small>Hợp lệ</small></span></div></div>')
         st.html(f'<h4>Xem trước dữ liệu hợp lệ</h4><small>Hiển thị {min(5, len(preview["rows"]))} trên {count} dòng</small>')
-        _review_table(preview["rows"])
+        _review_table(preview)
         with st.container(key="import_footer", horizontal=True, vertical_alignment="center"):
             st.button("Quay lại", icon=":material/arrow_back:", on_click=_reset)
             st.html(f'<small>{count} dòng sẽ được lưu</small>')
@@ -206,6 +209,6 @@ def render_import(user_id):
         with st.container(key="import_format"):
             st.markdown(":material/find_in_page: **Định dạng file cần có**")
             st.markdown("Cột bắt buộc · " + " · ".join(f"`{field}`" for field in CSV_FIELDS))
-            st.caption("Module để trống sẽ là Chung (General). Thời gian để trống sẽ là lúc xác nhận lưu.")
+            st.caption("Module để trống sẽ là Chung (General). Nếu để trống thời gian, hệ thống dùng thời điểm xem trước.")
         if check:
             _preview(name, contents)

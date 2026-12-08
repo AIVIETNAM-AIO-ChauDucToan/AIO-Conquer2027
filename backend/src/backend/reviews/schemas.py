@@ -64,6 +64,7 @@ class ImportRow(BaseResponse):
 class ImportPreview(BaseResponse):
     count: int
     rows: list[ImportRow]
+    default_timestamp: datetime
 
 
 class ImportResult(BaseResponse):

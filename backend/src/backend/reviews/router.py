@@ -1,3 +1,5 @@
+import re
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Request
@@ -6,7 +8,7 @@ from backend.auth.dependencies import require_admin, require_user
 from backend.auth.schemas import UserPublic
 from backend.core.db import AsyncSession, get_session
 from backend.core.exceptions import AppError
-from backend.core.schemas import ApiResponse, ErrorResponse
+from backend.core.schemas import ApiResponse, ErrorDetail, ErrorResponse
 from backend.core.status_codes import AuthStatus, SystemStatus
 from backend.reviews.imports import confirm_import, validate_import
 from backend.reviews.models import Review
@@ -30,6 +32,16 @@ CSV_BODY = {
         "content": {"text/csv": {"schema": {"type": "string", "format": "binary"}}},
     }
 }
+IMPORT_DEFAULT_TIMESTAMP_HEADER = "Import-Default-Timestamp"
+IMPORT_DEFAULT_TIMESTAMP_FORMAT = (
+    "Use YYYY-MM-DDTHH:MM:SS with an optional decimal fraction of one to six digits "
+    "and Z or a signed HH:MM offset."
+)
+# fromisoformat normalizes invalid offset minutes and truncates excess fractional digits.
+IMPORT_DEFAULT_TIMESTAMP_PATTERN = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+    r"(?:\.[0-9]{1,6})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
+)
 
 router = APIRouter(prefix="/reviews", tags=["reviews"], responses=PROTECTED_ERRORS)
 admin_router = APIRouter(
@@ -51,6 +63,26 @@ async def csv_content(request: Request) -> bytes:
     if media_type != "text/csv":
         raise AppError(SystemStatus.UNSUPPORTED_MEDIA_TYPE, "Upload the original file as text/csv")
     return await request.body()
+
+
+def parse_import_default_timestamp(value: str | None) -> datetime | None:
+    if value is None:
+        return None
+    if IMPORT_DEFAULT_TIMESTAMP_PATTERN.fullmatch(value):
+        try:
+            return datetime.fromisoformat(value).astimezone(UTC)
+        except ValueError, OverflowError:
+            pass
+    raise AppError(
+        SystemStatus.VALIDATION_ERROR,
+        errors=[
+            ErrorDetail(
+                field=f"header.{IMPORT_DEFAULT_TIMESTAMP_HEADER}",
+                type="invalid_value",
+                message=IMPORT_DEFAULT_TIMESTAMP_FORMAT,
+            )
+        ],
+    )
 
 
 @router.post("", status_code=201, responses=VALIDATION_ERRORS)
@@ -105,7 +137,10 @@ async def preview(
     reviews: SqlAlchemyReviewRepository = Depends(get_review_repository),
 ) -> ApiResponse[ImportPreview]:
     rows = await validate_import(content, reviews, confirm=False)
-    return ApiResponse.from_status(SystemStatus.OK, ImportPreview(count=len(rows), rows=rows[:50]))
+    return ApiResponse.from_status(
+        SystemStatus.OK,
+        ImportPreview(count=len(rows), rows=rows[:50], default_timestamp=datetime.now(UTC)),
+    )
 
 
 @admin_router.post(
@@ -118,8 +153,17 @@ async def confirm(
     admin: UserPublic = Depends(require_admin),
     reviews: SqlAlchemyReviewRepository = Depends(get_review_repository),
     idempotency_key: UUID | None = Header(default=None, alias="Idempotency-Key"),
+    default_timestamp: str | None = Header(
+        default=None,
+        alias=IMPORT_DEFAULT_TIMESTAMP_HEADER,
+        description=f"{IMPORT_DEFAULT_TIMESTAMP_FORMAT} Applies to blank CSV values.",
+    ),
 ) -> ApiResponse[ImportResult]:
     result = await confirm_import(
-        content, reviews, admin_id=admin.id, idempotency_key=idempotency_key
+        content,
+        reviews,
+        admin_id=admin.id,
+        idempotency_key=idempotency_key,
+        default_timestamp=parse_import_default_timestamp(default_timestamp),
     )
     return ApiResponse.from_status(SystemStatus.OK, result)

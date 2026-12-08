@@ -129,16 +129,18 @@ async def validate_import(
     return [row for _, row in rows]
 
 
-async def _save_import(content: bytes, reviews: SqlAlchemyReviewRepository) -> ImportResult:
+async def _save_import(
+    content: bytes, reviews: SqlAlchemyReviewRepository, default_timestamp: datetime | None
+) -> ImportResult:
     rows = await validate_import(content, reviews, confirm=True)
-    save_time = datetime.now(UTC)
+    fallback_timestamp = default_timestamp or datetime.now(UTC)
     await reviews.insert_bulk(
         [
             {
                 "user_id": row.user_id,
                 "content": row.review_text,
                 "module_type": row.module_type,
-                "created_at": row.timestamp or save_time,
+                "created_at": row.timestamp or fallback_timestamp,
             }
             for row in rows
         ]
@@ -156,11 +158,19 @@ async def confirm_import(
     *,
     admin_id: int,
     idempotency_key: UUID | None,
+    default_timestamp: datetime | None,
 ) -> ImportResult:
     if idempotency_key is None:
-        return await _save_import(content, reviews)
+        return await _save_import(content, reviews, default_timestamp)
 
-    digest = sha256(content).hexdigest()
+    request_hash = sha256()
+    if default_timestamp is not None:
+        # Start with invalid UTF-8 to keep this input distinct from every legacy CSV.
+        request_hash.update(b"\xff")
+        request_hash.update(default_timestamp.isoformat().encode("ascii"))
+        request_hash.update(b"\0")
+    request_hash.update(content)
+    digest = request_hash.hexdigest()
     receipt = await reviews.claim_import(admin_id, idempotency_key, digest)
     if receipt is None:
         previous = await reviews.get_import_receipt(admin_id, idempotency_key)
@@ -168,10 +178,11 @@ async def confirm_import(
             raise RuntimeError("Import confirmation receipt was not available after a conflict")
         if previous.content_digest != digest:
             raise AppError(
-                SystemStatus.CONFLICT, "Idempotency-Key was used with different CSV bytes"
+                SystemStatus.CONFLICT,
+                "Idempotency-Key already used with different CSV bytes or timestamp",
             )
         return ImportResult.model_validate(previous.result)
 
-    result = await _save_import(content, reviews)
+    result = await _save_import(content, reviews, default_timestamp)
     receipt.result = result.model_dump(mode="json")
     return result

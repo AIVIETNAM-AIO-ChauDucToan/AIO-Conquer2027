@@ -81,21 +81,31 @@ The API and database share the lowercase values defined in `src/backend/core/enu
 | `GET /reviews/me` | Lists the signed-in account's active reviews. |
 | `DELETE /reviews/{id}` | Soft-deletes a review owned by the signed-in account and returns 204. A missing, deleted, or other account's review returns 404. |
 | `GET /admin/reviews` | Lists active reviews for admins. Optional `module_type` selects one module. Omit it to list every module. |
-| `POST /admin/imports/preview` | Validates the uploaded CSV and returns `data.count` and up to 50 rows in `data.rows`. |
+| `POST /admin/imports/preview` | Validates the CSV and returns `data.count`, up to 50 rows in `data.rows`, and the preview's UTC `data.default_timestamp`. |
 | `POST /admin/imports/confirm` | Validates and saves the CSV in a single transaction. Returns `data.count`, `data.module_counts` across all imported rows, and `data.unanalyzed_count`. |
 
 Send the original UTF-8 CSV bytes with `Content-Type: text/csv` for both import calls.
 Include `user_id,review_text,module_type,timestamp` in the header. Each row needs an
 existing user and nonblank review text. Valid modules are General and M01 through
-M10. A blank module means General. Use ISO 8601 timestamps. Values without an offset
-are interpreted as UTC. A blank timestamp appears as `null` in preview and takes
-the save time on confirmation. API timestamps are returned in UTC. A 422 identifies missing headers or
-invalid rows with fields such as `header.user_id` and `row.4.timestamp`.
+M10. A blank module means General. Use ISO 8601 timestamps. The API treats CSV
+timestamps without an offset as UTC and returns timestamps in UTC. A 422 identifies
+missing CSV headers or invalid rows with fields such as `header.user_id` and
+`row.4.timestamp`.
 
-For retry-safe confirmation, generate a UUID for the selected preview and send it
-as `Idempotency-Key` on each confirmation attempt. The same admin, key, and exact
-CSV bytes return the original result. Changing the bytes for a used key returns
-409. A request without the header runs as a separate import.
+Rows with blank timestamps appear as `null` in the preview. Display the preview's
+`data.default_timestamp` for those rows. Send that value as `Import-Default-Timestamp`
+on confirmation to save it for the blank rows. Use `YYYY-MM-DDTHH:MM:SS` followed by
+`Z` or a signed `HH:MM` offset. For fractional seconds, add a period and one to six
+digits before the offset. Offset hours range from `00` to `23`, and minutes range
+from `00` to `59`. An invalid header returns 422 before confirmation writes rows or
+claims a retry key. When you omit the header, confirmation uses the save time for
+blank rows.
+
+For retry-safe confirmation, send the same UUID as `Idempotency-Key` on each attempt.
+The same admin, key, CSV bytes, and default timestamp return the original result.
+Equivalent offsets for the same instant count as the same timestamp. When you reuse
+a key, changing the bytes or timestamp, adding the timestamp header, or removing it
+returns 409. Each request without `Idempotency-Key` runs as a separate import.
 
 ## Database migrations
 

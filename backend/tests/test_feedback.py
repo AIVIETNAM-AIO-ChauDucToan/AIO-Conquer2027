@@ -29,10 +29,12 @@ def csv_upload(rows, headers=CSV_HEADERS):
     }
 
 
-async def import_call(client, action, auth, upload, *, key=None):
+async def import_call(client, action, auth, upload, *, key=None, default_timestamp=None):
     headers = auth | upload["headers"]
     if key is not None:
         headers["Idempotency-Key"] = str(key)
+    if default_timestamp is not None:
+        headers["Import-Default-Timestamp"] = default_timestamp
     return await client.post(
         f"/admin/imports/{action}",
         headers=headers,
@@ -221,6 +223,133 @@ async def test_valid_csv_preview_and_confirmation(client, api_database, identiti
         assert await session.scalar(select(func.count()).select_from(ImportReceipt)) == 0
 
 
+@pytest.mark.parametrize("keyed", [False, True], ids=["unkeyed", "keyed"])
+async def test_confirmation_saves_preview_timestamp_for_blank_rows(client, identities, keyed):
+    owner_id, owner = identities["owner"]
+    _, admin = identities["admin"]
+    upload = csv_upload(
+        [
+            (owner_id, "Blank", "M01", ""),
+            (owner_id, "Explicit", "M02", "2026-07-30T10:10:00+07:00"),
+        ]
+    )
+
+    before = datetime.now(UTC)
+    preview = await import_call(client, "preview", admin, upload)
+    assert preview.status_code == 200
+    sample = preview.json()["data"]
+    default = sample.get("default_timestamp")
+    assert default is not None
+    parsed = datetime.fromisoformat(default)
+    assert parsed.utcoffset() == timedelta(0)
+    assert before <= parsed <= datetime.now(UTC)
+    assert [row["timestamp"] for row in sample["rows"]] == [None, "2026-07-30T03:10:00Z"]
+
+    confirmed = await import_call(
+        client, "confirm", admin, upload, key=uuid4() if keyed else None, default_timestamp=default
+    )
+    assert confirmed.status_code == 200
+    reviews = (await client.get("/reviews/me", headers=owner)).json()["data"]
+    assert {row["review_text"]: row["timestamp"] for row in reviews} == {
+        "Blank": default,
+        "Explicit": "2026-07-30T03:10:00Z",
+    }
+
+
+async def test_keyed_confirmation_binds_timestamp_to_original_csv(client, identities):
+    owner_id, owner = identities["owner"]
+    _, admin = identities["admin"]
+    upload = csv_upload([(owner_id, "Review", "M01", "")])
+    key = uuid4()
+    default = "2026-12-08T10:30:00.123456Z"
+
+    first = await import_call(client, "confirm", admin, upload, key=key, default_timestamp=default)
+    assert first.status_code == 200
+    for timestamp in (
+        default,
+        "2026-12-08T17:30:00.123456+07:00",
+        "2026-12-08T06:30:00.123456-04:00",
+    ):
+        retry = await import_call(
+            client, "confirm", admin, upload, key=key, default_timestamp=timestamp
+        )
+        assert retry.status_code == 200 and retry.json() == first.json()
+
+    for timestamp in (
+        "2026-12-08T10:30:00.1234561Z",
+        "2026-12-08T10:30:00.1234569Z",
+        "2026-12-08T18:30:00.123456+07:60",
+    ):
+        rejected = await import_call(
+            client, "confirm", admin, upload, key=key, default_timestamp=timestamp
+        )
+        assert rejected.status_code == 422
+
+    for timestamp in (None, "2026-12-08T10:30:00.123457Z"):
+        conflict = await import_call(
+            client, "confirm", admin, upload, key=key, default_timestamp=timestamp
+        )
+        assert conflict.status_code == 409
+    changed = {**upload, "content": upload["content"].removeprefix(b"\xef\xbb\xbf")}
+    conflict = await import_call(
+        client, "confirm", admin, changed, key=key, default_timestamp=default
+    )
+    assert conflict.status_code == 409
+    reviews = (await client.get("/reviews/me", headers=owner)).json()["data"]
+    assert [row["timestamp"] for row in reviews] == [default]
+
+
+async def test_confirmation_rejects_invalid_default_timestamp_before_saving(client, identities):
+    owner_id, owner = identities["owner"]
+    _, admin = identities["admin"]
+    upload = csv_upload([(owner_id, "Review", "M01", "")])
+    key = uuid4()
+
+    for timestamp in ("", "invalid", "1700000000", "2026-12-08T10:30:00", "0001-01-01T01:00+03:00"):
+        rejected = await import_call(
+            client, "confirm", admin, upload, key=key, default_timestamp=timestamp
+        )
+        assert rejected.status_code == 422
+        assert rejected.json()["errors"][0]["field"] == "header.Import-Default-Timestamp"
+    assert (await client.get("/reviews/me", headers=owner)).json()["data"] == []
+
+    confirmed = await import_call(client, "confirm", admin, upload, key=key)
+    assert confirmed.status_code == 200
+
+
+@pytest.mark.parametrize(
+    "timestamp",
+    [
+        "2026-12-08T10:30:00+07:60",
+        "2026-12-08T10:30:00.1234561Z",
+        "2026-12-08T10:30:00.1234569Z",
+    ],
+    ids=["offset-minute", "fraction-ending-in-1", "fraction-ending-in-9"],
+)
+async def test_lossy_import_default_timestamp_leaves_key_available(
+    client, api_database, identities, timestamp
+):
+    owner_id, _ = identities["owner"]
+    _, admin = identities["admin"]
+    upload = csv_upload([(owner_id, "Review", "M01", "")])
+    key = uuid4()
+
+    rejected = await import_call(
+        client, "confirm", admin, upload, key=key, default_timestamp=timestamp
+    )
+    assert rejected.status_code == 422
+    assert rejected.json()["errors"][0]["field"] == "header.Import-Default-Timestamp"
+    async with api_database() as session:
+        assert await session.scalar(select(func.count()).select_from(Review)) == 0
+        assert await session.scalar(select(func.count()).select_from(ImportReceipt)) == 0
+
+    valid = "2026-12-08T10:30:00.123456Z"
+    confirmed = await import_call(
+        client, "confirm", admin, upload, key=key, default_timestamp=valid
+    )
+    assert confirmed.status_code == 200
+
+
 async def test_confirm_rechecks_account_existence(client, api_database, identities):
     owner_id, _ = identities["owner"]
     _, admin = identities["admin"]
@@ -259,10 +388,15 @@ async def test_keyed_confirmation_replays_exact_result_per_admin(client, api_dat
     changed = {**upload, "content": upload["content"].removeprefix(b"\xef\xbb\xbf")}
     changed_preview = await import_call(client, "preview", admin, changed)
     original_preview = await import_call(client, "preview", admin, upload)
-    assert changed_preview.status_code == 200 and changed_preview.json() == original_preview.json()
+    assert changed_preview.status_code == original_preview.status_code == 200
+    assert changed_preview.json()["data"]["rows"] == original_preview.json()["data"]["rows"]
     conflict = await import_call(client, "confirm", admin, changed, key=key)
     assert conflict.status_code == 409
     assert conflict.json()["code"] == "SYS_409_CONFLICT"
+    conflict = await import_call(
+        client, "confirm", admin, upload, key=key, default_timestamp="2026-12-08T10:30:00Z"
+    )
+    assert conflict.status_code == 409
     malformed = await import_call(client, "confirm", admin, upload, key="not-a-uuid")
     assert malformed.status_code == 422
 

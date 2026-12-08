@@ -8,8 +8,10 @@ from test_auth_client import response
 
 
 CONTENT = b'\xef\xbb\xbfuser_id,review_text,module_type,timestamp\r\n1,"CSV text, with comma",,\r\n'
+DEFAULT_TIMESTAMP = "2026-12-09T02:15:26.123456Z"
 PREVIEW = {
     "count": 54,
+    "default_timestamp": DEFAULT_TIMESTAMP,
     "rows": [
         {"user_id": 1, "review_text": "CSV text, with comma", "module_type": "General", "timestamp": None},
         *[
@@ -50,7 +52,7 @@ class ImportViewTest(unittest.TestCase):
         self.assertIn("row.3.user_id", self.app.text[0].value)
         self.assertFalse(any(button.label == "Xác nhận lưu" for button in self.app.button))
 
-    def test_preview_requires_explicit_confirmation_to_save_original_bytes(self):
+    def test_preview_shows_default_timestamp_and_confirms_with_original_bytes(self):
         def reply(method, url, **kwargs):
             if url.endswith("/admin/imports/preview"):
                 return response(data=PREVIEW)
@@ -67,8 +69,8 @@ class ImportViewTest(unittest.TestCase):
         self.assertTrue(preview.args[1].endswith("/preview"))
         self.assertNotIn("Idempotency-Key", preview.kwargs["headers"])
         html = "\n".join(item.body for item in self.app.get("html"))
-        self.assertIn("Lúc xác nhận lưu", html)
-        self.assertIn("2026-12-01T00:00:00Z", html)
+        self.assertIn(f"<td>{DEFAULT_TIMESTAMP}</td>", html)
+        self.assertIn("<td>2026-12-01T00:00:00Z</td>", html)
         self.assertIn('class="review-stat-success"', html)
         self.click("Xác nhận lưu")
         self.assertEqual(len(self._import_calls()), 2)
@@ -77,17 +79,19 @@ class ImportViewTest(unittest.TestCase):
             self.assertEqual(call.kwargs["headers"]["Content-Type"], "text/csv")
         confirmation = self._import_calls()[1]
         self.assertEqual(UUID(confirmation.kwargs["headers"]["Idempotency-Key"]).version, 4)
+        self.assertEqual(confirmation.kwargs["headers"]["Import-Default-Timestamp"], DEFAULT_TIMESTAMP)
         html = "\n".join(item.body for item in self.app.get("html"))
         for text in ("54 feedback", "M10 · 4", "Chung · 50", "Chưa phân tích · 54", 'class="review-stat-success"'):
             self.assertIn(text, html)
         self.assertFalse(self.app.exception)
 
-    def test_lost_response_keeps_key_and_new_preview_gets_fresh_key(self):
+    def test_lost_response_keeps_key_and_timestamp_for_same_preview(self):
         saved = {}
+        next_timestamp = "2026-12-09T02:16:00Z"
 
         def reply(method, url, **kwargs):
             if url.endswith("/admin/imports/preview"):
-                return response(data=PREVIEW)
+                return response(data=PREVIEW if not saved else {**PREVIEW, "default_timestamp": next_timestamp})
             if url.endswith("/admin/imports/confirm"):
                 key = kwargs["headers"]["Idempotency-Key"]
                 if key not in saved:
@@ -113,6 +117,8 @@ class ImportViewTest(unittest.TestCase):
         keys = [call.kwargs["headers"]["Idempotency-Key"] for call in confirms]
         self.assertEqual(keys[0], keys[1])
         self.assertNotEqual(keys[1], keys[2])
+        timestamps = [call.kwargs["headers"]["Import-Default-Timestamp"] for call in confirms]
+        self.assertEqual(timestamps, [DEFAULT_TIMESTAMP, DEFAULT_TIMESTAMP, next_timestamp])
         self.assertEqual(list(saved.values()), [CONTENT, CONTENT])
 
     def _import_calls(self):
