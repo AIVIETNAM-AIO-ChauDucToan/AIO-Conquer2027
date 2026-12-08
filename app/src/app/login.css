@@ -6,8 +6,9 @@
     min-height: 100dvh; align-items: stretch; gap: 0; color: #111827; font-family: Inter, Arial, sans-serif;
 }
 .st-key-login_art {
-    position: relative; overflow: hidden; height: 100%; padding: 90px 8vw 50px;
-    align-items: center; background: linear-gradient(150deg, #edf9f2, #f7fbf8 58%, #e8f5ee);
+    position: relative; overflow: hidden; height: 100%; padding: 100px 8vw 50px;
+    align-items: center; justify-content: center;
+    background: linear-gradient(150deg, #edf9f2, #f7fbf8 58%, #e8f5ee);
 }
 .st-key-login_art::before, .st-key-login_art::after {
     content: ""; position: absolute; border: 1px solid #139b4a1c; border-radius: 50%; pointer-events: none;
