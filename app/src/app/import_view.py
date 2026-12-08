@@ -14,9 +14,8 @@ def _count(value):
 
 def _reset():
     s = st.session_state
-    for key in ("import_bytes", "import_name", "import_preview", "import_saved_count", "save_import", "import_error"):
+    for key in ("import_bytes", "import_name", "import_preview", "import_saved_count", "import_error"):
         s.pop(key, None)
-    s.import_step = 1
 
 
 def _navigate(page):
@@ -35,7 +34,7 @@ def _show_error(error):
         st.text(f"{field} · {message}" if field else message)
 
 
-def _preview(name, contents, save):
+def _preview(name, contents):
     try:
         preview = api_request(
             "POST", "/admin/imports/preview", content=contents, headers={"Content-Type": "text/csv"},
@@ -45,9 +44,7 @@ def _preview(name, contents, save):
     except ApiError as exc:
         _show_error(exc)
         return
-    st.session_state.update(
-        import_step=2, import_name=name, import_bytes=contents, import_preview=preview, save_import=save,
-    )
+    st.session_state.update(import_name=name, import_bytes=contents, import_preview=preview)
     st.rerun()
 
 
@@ -65,7 +62,6 @@ def _confirm():
         s.import_error = exc
         st.rerun()
     s.import_saved_count = result["count"]
-    s.import_step = 3
     st.rerun()
 
 
@@ -98,47 +94,30 @@ def _render_review(s):
         _review_table(preview["rows"])
         with st.container(key="import_footer", horizontal=True, vertical_alignment="center"):
             st.button("Quay lại", icon=":material/arrow_back:", on_click=_reset)
-            st.html(f'<small>{count} dòng hợp lệ</small>')
-            if st.button("Tiếp tục", icon=":material/arrow_forward:", icon_position="right",
-                         type="primary", disabled=not preview["count"]):
-                if s.save_import:
-                    _confirm()
-                s.import_step = 3
-                st.rerun()
+            st.html(f'<small>{count} dòng sẽ được lưu</small>')
+            if st.button("Xác nhận lưu", icon=":material/save:", type="primary", disabled=not preview["count"]):
+                _confirm()
 
 
 def _render_complete(s):
-    saved = "import_saved_count" in s
-    valid = s.import_saved_count if saved else s.import_preview["count"]
+    count = _count(s.import_saved_count)
     source = escape(s.import_name)
-    if saved:
-        title = "Import hoàn tất!"
-        subtitle = f"{_count(valid)} feedback từ {source} đã được lưu và cập nhật lên Dashboard."
-        status = "Đã lưu vào hệ thống"
-    else:
-        title = "Kiểm tra nhanh hoàn tất!"
-        subtitle = f"Đã kiểm tra {_count(valid)} feedback hợp lệ từ {source}."
-        status = "Chưa lưu vào hệ thống"
-
     with st.container(key="import_done"):
-        st.html(f'<header class="done-hero"><b aria-hidden="true">✓</b><h2>{title}</h2>'
-                f'<p>{subtitle}</p><span class="{"saved" if saved else "quick"}">{status}</span></header>')
-        label = "Đã lưu" if saved else "Hợp lệ"
+        st.html('<header class="done-hero"><b aria-hidden="true">✓</b><h2>Import hoàn tất!</h2>'
+                f'<p>{count} feedback từ {source} đã được lưu và cập nhật lên Dashboard.</p>'
+                '<span class="saved">Đã lưu vào hệ thống</span></header>')
         st.html(f'<div class="review-stats done-stats"><div><i aria-hidden="true">✓</i>'
-                f'<span><strong>{_count(valid)}</strong><small>{label}</small></span></div></div>')
+                f'<span><strong>{count}</strong><small>Đã lưu</small></span></div></div>')
         with st.container(key="done_actions", horizontal=True, vertical_alignment="center"):
             with st.container(horizontal=True, width="content"):
                 st.button("Nhập dữ liệu khác", icon=":material/upload_file:", on_click=_reset)
                 st.download_button("Tải CSV nguồn", s.import_bytes, s.import_name, "text/csv",
                                    icon=":material/download:", on_click="ignore")
             with st.container(horizontal=True, width="content"):
-                if saved:
-                    st.button("Xem Feedback chi tiết", icon=":material/forum:",
-                              on_click=_navigate, args=(FEEDBACK_DETAIL,))
-                    st.button("Xem Dashboard", icon=":material/dashboard:", type="primary",
-                              on_click=_navigate, args=(DASHBOARD,))
-                elif st.button("Lưu vào hệ thống", icon=":material/save:", type="primary"):
-                    _confirm()
+                st.button("Xem Feedback chi tiết", icon=":material/forum:",
+                          on_click=_navigate, args=(FEEDBACK_DETAIL,))
+                st.button("Xem Dashboard", icon=":material/dashboard:", type="primary",
+                          on_click=_navigate, args=(DASHBOARD,))
 
 
 def render_import(user_id):
@@ -149,7 +128,11 @@ def render_import(user_id):
     title.caption("Kiểm tra và nhập dữ liệu feedback từ CSV.")
     with action.container(horizontal=True, horizontal_alignment="right"):
         st.download_button("Tải file mẫu", sample, "feedback_mau.csv", "text/csv", icon=":material/description:")
-    step = s.get("import_step", 1)
+    step = 1
+    if "import_saved_count" in s:
+        step = 3
+    elif "import_preview" in s:
+        step = 2
     steps = [("Nhập dữ liệu", "Chọn nguồn dữ liệu"), ("Kiểm tra", "Xác nhận nội dung"), ("Kết quả", "Hoàn tất kiểm tra")]
     with st.container(key="import_steps"):
         items = []
@@ -166,15 +149,7 @@ def render_import(user_id):
     if step == 2:
         _render_review(s)
         return
-    main, side = st.columns([2.15, 1])
-    with side.container(border=True, key="import_options"):
-        st.subheader("Tuỳ chọn import")
-        save = st.radio("Chế độ", ["Chỉ kiểm tra nhanh", "Kiểm tra và lưu"], index=1,
-                        captions=["Xem trước file", "Xác nhận để thêm vào Dashboard"], width="stretch")
-        st.caption("Module để trống sẽ là Chung (General). Thời gian để trống sẽ là lúc import.")
-        st.warning("Nếu có dòng không hợp lệ, toàn bộ file sẽ cần được sửa trước khi lưu.",
-                   icon=":material/error_outline:")
-    with main.container(border=True, key="import_source"):
+    with st.container(border=True, key="import_source"):
         upload, paste, demo = st.tabs([
             ":material/cloud_upload: Upload file", ":material/description: Dán text",
             ":material/auto_awesome: Dữ liệu mẫu",
@@ -207,5 +182,6 @@ def render_import(user_id):
         with st.container(key="import_format"):
             st.markdown(":material/find_in_page: **Định dạng file cần có**")
             st.markdown("Cột bắt buộc · " + " · ".join(f"`{field}`" for field in CSV_FIELDS))
+            st.caption("Module để trống sẽ là Chung (General). Thời gian để trống sẽ là lúc xác nhận lưu.")
         if check:
-            _preview(name, contents, save == "Kiểm tra và lưu")
+            _preview(name, contents)

@@ -118,7 +118,7 @@
 .import-progress .import-step:not(:last-child) {flex:1}
 .import-step:not(:last-child)::after {content:"";flex:1;height:1px;background:#e4e7ec;margin-inline:8px}
 .import-step.pending b {color:#667085;background:#fafbfc;border:1px solid #e4e7ec}
-.st-key-import_source,.st-key-import_options {background:#fff;border:1px solid #e4e7ec;border-radius:12px;box-shadow:0 1px 2px #1018280a;padding:clamp(14px,1.6vw,24px)}
+.st-key-import_source {max-width:1120px;margin-inline:auto;background:#fff;border:1px solid #e4e7ec;border-radius:12px;box-shadow:0 1px 2px #1018280a;padding:clamp(14px,1.6vw,24px)}
 .st-key-import_source [role=tablist] {border-bottom:1px solid #eaecf0;gap:0}
 .st-key-import_source [role=tab] {color:#475467;padding-inline:clamp(5px,1vw,16px)}
 .st-key-import_source [role=tab][aria-selected=true] {color:#139b4a}
@@ -132,16 +132,6 @@
 .st-key-import_format {padding:12px 16px;background:#eff6ff;border:1px solid #dbeafe;border-radius:10px;gap:4px;color:#245989}
 .st-key-import_format p {font-size:13px}
 .st-key-import_format code {background:white;color:inherit}
-.st-key-import_options [role=radiogroup] {align-items:stretch;gap:10px}
-.st-key-import_options [role=radiogroup] > div:has(input[type=radio]),
-.st-key-import_options [role=radiogroup] label {width:100%;box-sizing:border-box}
-.st-key-import_options [role=radiogroup] label p {font-size:13px;font-weight:600;line-height:1.35}
-.st-key-import_options [data-testid=stRadioCaption],
-.st-key-import_options [data-testid=stRadioCaption] p {font-size:11.5px;font-weight:400;line-height:1.35;color:#667085}
-.st-key-import_options [role=radiogroup] > div:has(input[type=radio]) {margin:0;padding:12px;border:1px solid #e4e7ec;border-radius:10px}
-.st-key-import_options [role=radiogroup] > div:has(input:checked) {background:#edf9f2;border-color:#86d3a6}
-.st-key-import_options [role=alert] {color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:10px}
-.st-key-import_options [role=alert] p {font-size:12px;line-height:1.45}
 @media (max-width:600px) {
     .import-progress {justify-content:space-around}
     .import-progress .import-step {flex:1;flex-direction:column;gap:4px;text-align:center}

@@ -42,9 +42,9 @@ class ImportViewTest(unittest.TestCase):
         self.click("Kiểm tra dữ liệu")
         self.assertIn("CSV chưa hợp lệ", self.app.error[0].value)
         self.assertIn("row.3.user_id", self.app.text[0].value)
-        self.assertFalse(any(button.label == "Tiếp tục" for button in self.app.button))
+        self.assertFalse(any(button.label == "Xác nhận lưu" for button in self.app.button))
 
-    def test_quick_preview_can_confirm_original_bytes_and_use_actual_count(self):
+    def test_preview_requires_explicit_confirmation_to_save_original_bytes(self):
         def reply(method, url, **kwargs):
             if url.endswith("/admin/imports/preview"):
                 return response(data=PREVIEW)
@@ -53,12 +53,12 @@ class ImportViewTest(unittest.TestCase):
             return self.api(method, url, **kwargs)
 
         self.send.side_effect = reply
-        self.app.radio[0].set_value("Chỉ kiểm tra nhanh").run()
+        self.assertFalse(self.app.radio)
         self.upload()
         self.click("Kiểm tra dữ liệu")
-        self.click("Tiếp tục")
         self.assertEqual(len(self._import_calls()), 1)
-        self.click("Lưu vào hệ thống")
+        self.assertTrue(self._import_calls()[0].args[1].endswith("/preview"))
+        self.click("Xác nhận lưu")
         self.assertEqual(len(self._import_calls()), 2)
         for call in self._import_calls():
             self.assertEqual(call.kwargs["content"], CONTENT)
