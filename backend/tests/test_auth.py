@@ -1,10 +1,14 @@
-import httpx
+import asyncio
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select, update
 
 from backend.auth.dependencies import get_user_repository
-from backend.auth.models import User
+from backend.auth.models import AuthSession, User
 from backend.auth.repository import SqlAlchemyUserRepository
+from backend.auth.sessions import token_digest
 from backend.core.db import create_session_factory
 from backend.core.status_codes import AuthStatus, HealthStatus, SystemStatus
 from backend.main import app
@@ -23,12 +27,16 @@ def failure(status):
     return {"code": status.code, "message": status.message, "errors": []}
 
 
-@pytest.fixture
-async def client():
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://test"
-    ) as client:
-        yield client
+async def login(client, email, password):
+    return await client.post("/auth/login", json={"email": email, "password": password})
+
+
+def bearer_headers(tokens):
+    return {"Authorization": f"Bearer {tokens['access_token']}"}
+
+
+def refresh_body(tokens):
+    return {"refresh_token": tokens["refresh_token"]}
 
 
 @pytest.fixture
@@ -38,54 +46,84 @@ def users(monkeypatch):
     return repo
 
 
-async def test_register_and_permissions(client, users):
+async def test_register_and_permissions(client, api_database):
     response = await client.post("/auth/register", json=ACCOUNT)
     assert response.status_code == 201
-    public = {"id": 1, "username": ACCOUNT["username"], "email": ACCOUNT["email"], "role": "user"}
+    public = {
+        "id": response.json()["data"]["id"],
+        "username": ACCOUNT["username"],
+        "email": ACCOUNT["email"],
+        "role": "user",
+    }
     assert response.json() == success(AuthStatus.REGISTERED, public)
-    stored = await users.find_by_email(ACCOUNT["email"])
-    assert stored.role == "user"
-    assert stored.password_hash.startswith("$argon2id$")
+
+    signed_in = await login(client, *LOGIN)
+    assert signed_in.status_code == 200
+    assert signed_in.headers["Cache-Control"] == "no-store"
+    tokens = signed_in.json()["data"]
+    assert tokens["user"] == public
+    assert tokens["token_type"] == "bearer"
+    async with api_database() as session:
+        stored = await SqlAlchemyUserRepository(session).find_by_email(ACCOUNT["email"])
+        assert stored.role == "user"
+        assert stored.password_hash.startswith("$argon2id$")
+        auth_session = await session.scalar(select(AuthSession))
+        assert auth_session.access_digest == token_digest(tokens["access_token"])
+        assert auth_session.refresh_digest == token_digest(tokens["refresh_token"])
+    assert (await client.post("/auth/register", json=ACCOUNT)).status_code == 409
+
+    auth = bearer_headers(tokens)
     for path in ("/auth/me", "/auth/user"):
-        assert (await client.get(path, auth=LOGIN)).json() == success(
+        assert (await client.get(path, headers=auth)).json() == success(
             AuthStatus.AUTHENTICATED, public
         )
-    denied = await client.get("/auth/admin", auth=LOGIN)
+    denied = await client.get("/auth/admin", headers=auth)
     assert denied.status_code == 403
     assert denied.json() == failure(AuthStatus.INSUFFICIENT_PERMISSIONS)
-    stored.role = "admin"
+    async with api_database.begin() as session:
+        await session.execute(update(User).where(User.id == public["id"]).values(role="admin"))
     for path in ("/auth/admin", "/auth/user", "/auth/me"):
-        assert (await client.get(path, auth=LOGIN)).json() == success(
+        assert (await client.get(path, headers=auth)).json() == success(
             AuthStatus.AUTHENTICATED, dict(public, role="admin")
         )
-    stored.role = "user"
-    assert (await client.get("/auth/admin", auth=LOGIN)).status_code == 403
+    async with api_database.begin() as session:
+        assert await SqlAlchemyUserRepository(session).delete_by_id(public["id"])
+    assert (await client.get("/auth/me", headers=auth)).status_code == 401
 
 
-async def test_uniform_auth_failures(client, users):
+async def test_uniform_auth_failures(client, api_database):
     await client.post("/auth/register", json=ACCOUNT)
+    for email, password in ((LOGIN[0], "wrong"), ("unknown@example.com", LOGIN[1])):
+        response = await login(client, email, password)
+        assert response.status_code == 401
+        assert response.json() == failure(AuthStatus.INVALID_CREDENTIALS)
+    tokens = (await login(client, *LOGIN)).json()["data"]
     for options in (
         {},
-        {"auth": (LOGIN[0], "wrong")},
-        {"auth": ("unknown@example.com", LOGIN[1])},
-        {"headers": {"Authorization": "Basic ***"}},
+        {"auth": LOGIN},
         {"headers": {"Authorization": "Bearer x"}},
+        {"headers": {"Authorization": "Bearer " + "a" * 43}},
+        {"headers": {"Authorization": "Bearer " + tokens["refresh_token"]}},
     ):
         response = await client.get("/auth/me", **options)
         assert response.status_code == 401
-        assert response.headers["WWW-Authenticate"] == "Basic"
-        assert response.json() == failure(AuthStatus.INVALID_CREDENTIALS)
+        assert response.headers["WWW-Authenticate"] == "Bearer"
+        assert response.json() == failure(AuthStatus.INVALID_TOKEN)
+    for token in ("", "a" * 43, tokens["access_token"]):
+        response = await client.post("/auth/refresh", json={"refresh_token": token})
+        assert response.status_code == 401
+        assert response.json() == failure(AuthStatus.INVALID_TOKEN)
 
 
 async def test_registration_input_and_conflicts(client, users):
-    for update in ({"role": "admin"}, {"password": "x7Yq"}, {"email": "invalid"}):
-        response = await client.post("/auth/register", json=ACCOUNT | update)
+    for change in ({"role": "admin"}, {"password": "x7Yq"}, {"email": "invalid"}):
+        response = await client.post("/auth/register", json=ACCOUNT | change)
         assert response.status_code == 422
-        assert (ACCOUNT | update)["password"] not in response.text
+        assert (ACCOUNT | change)["password"] not in response.text
     assert not users.records
     await client.post("/auth/register", json=ACCOUNT)
-    for update in ({"email": "other@example.com"}, {"username": "Other"}):
-        conflict = await client.post("/auth/register", json=ACCOUNT | update)
+    for change in ({"email": "other@example.com"}, {"username": "Other"}):
+        conflict = await client.post("/auth/register", json=ACCOUNT | change)
         assert conflict.status_code == 409
         assert conflict.json() == failure(AuthStatus.ACCOUNT_CONFLICT)
     assert len(users.records) == 1
@@ -97,77 +135,101 @@ def test_without_database(monkeypatch):
         response = client.get("/health")
         assert response.status_code == 200
         assert response.json() == success(HealthStatus.OK, {"status": "ok"})
-        response = client.get("/auth/me", auth=LOGIN)
+        assert client.get("/auth/me").status_code == 401
+        response = client.get("/auth/me", headers={"Authorization": "Bearer " + "a" * 43})
         assert response.status_code == 503
         assert response.json() == failure(SystemStatus.DATABASE_UNAVAILABLE)
 
 
-async def test_postgres_auth(client, postgres_engine, monkeypatch):
-    factory = create_session_factory(postgres_engine)
-    monkeypatch.setattr(app.state, "session_factory", factory, raising=False)
-    assert (await client.post("/auth/register", json=ACCOUNT)).status_code == 201
-    async with factory() as session:
-        stored = await SqlAlchemyUserRepository(session).find_by_email(LOGIN[0])
-    assert stored.role == "user"
-    assert stored.password_hash.startswith("$argon2id$")
-    assert (await client.get("/auth/me", auth=LOGIN)).json()["data"]["role"] == "user"
-    assert (await client.post("/auth/register", json=ACCOUNT)).status_code == 409
-
-
-async def test_email_domain_round_trip(client, users):
-    await check_email_domain_round_trip(client, users)
-
-
-async def test_postgres_email_domain_round_trip(client, postgres_engine, monkeypatch):
-    factory = create_session_factory(postgres_engine)
-    monkeypatch.setattr(app.state, "session_factory", factory, raising=False)
-    async with factory.begin() as session:
-        await check_email_domain_round_trip(client, SqlAlchemyUserRepository(session), session)
-
-
-async def check_email_domain_round_trip(client, auth_store, session=None):
-    email = "Mixed@EXAMPLE.COM"
-    canonical = "Mixed@example.com"
-    registered = await client.post("/auth/register", json=ACCOUNT | {"email": email})
-    assert registered.status_code == 201
-    assert registered.json()["data"]["email"] == canonical
-    for spelling in (email, canonical):
-        signed_in = await client.get("/auth/me", auth=(spelling, LOGIN[1]))
-        assert signed_in.status_code == 200
-        assert signed_in.json() == success(AuthStatus.AUTHENTICATED, registered.json()["data"])
-
-    stored = await auth_store.find_by_email(canonical)
-    legacy = await auth_store.save(
-        User(
-            username="legacy",
-            email="legacy@EXAMPLE.COM",
-            password_hash=stored.password_hash,
-            role="user",
+async def test_refresh_and_logout_are_limited_to_one_session(client, api_database, monkeypatch):
+    monkeypatch.setenv("ACCESS_TOKEN_TTL_SECONDS", "10")
+    monkeypatch.setenv("REFRESH_TOKEN_TTL_SECONDS", "90")
+    await client.post("/auth/register", json=ACCOUNT)
+    first = (await login(client, *LOGIN)).json()["data"]
+    second = (await login(client, *LOGIN)).json()["data"]
+    assert first["expires_in"] == 10
+    assert first["access_token"] != second["access_token"]
+    assert first["refresh_token"] != second["refresh_token"]
+    past = datetime.now(UTC) - timedelta(seconds=1)
+    async with api_database.begin() as session:
+        await session.execute(
+            update(AuthSession)
+            .where(AuthSession.access_digest == token_digest(first["access_token"]))
+            .values(access_expires_at=past)
         )
-    )
-    if session is not None:
-        await session.commit()
-    signed_in = await client.get("/auth/me", auth=("legacy@EXAMPLE.COM", LOGIN[1]))
-    assert signed_in.status_code == 200
-    assert signed_in.json()["data"]["id"] == legacy.id
 
-    other_password = "other-password-456"
-    lower = await client.post(
-        "/auth/register",
-        json={
-            "username": "legacy_lower",
-            "email": "legacy@example.com",
-            "password": other_password,
-        },
+    assert (await client.get("/auth/me", headers=bearer_headers(first))).status_code == 401
+    response = await client.post("/auth/refresh", json=refresh_body(first))
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    renewed = response.json()["data"]
+    assert renewed["user"] == first["user"]
+    assert renewed["expires_in"] == 10
+    assert (await client.get("/auth/me", headers=bearer_headers(renewed))).status_code == 200
+    assert (await client.post("/auth/refresh", json=refresh_body(first))).status_code == 401
+
+    logout = await client.post("/auth/logout", json=refresh_body(renewed))
+    assert logout.status_code == 204
+    assert logout.content == b""
+    assert (await client.post("/auth/refresh", json=refresh_body(renewed))).status_code == 401
+    assert (await client.get("/auth/me", headers=bearer_headers(renewed))).status_code == 401
+    assert (await client.get("/auth/me", headers=bearer_headers(second))).status_code == 200
+
+    async with api_database.begin() as session:
+        await session.execute(update(AuthSession).values(refresh_expires_at=past))
+    assert (await client.post("/auth/refresh", json=refresh_body(second))).status_code == 401
+    assert (await client.post("/auth/logout", json=refresh_body(second))).status_code == 401
+    assert (await client.get("/auth/me", headers=bearer_headers(second))).status_code == 401
+
+
+async def test_concurrent_refresh_has_one_winner(client, postgres_engine, monkeypatch):
+    factory = create_session_factory(postgres_engine)
+    monkeypatch.setattr(app.state, "session_factory", factory, raising=False)
+    await client.post("/auth/register", json=ACCOUNT)
+    tokens = (await login(client, *LOGIN)).json()["data"]
+    responses = await asyncio.gather(
+        client.post("/auth/refresh", json=refresh_body(tokens)),
+        client.post("/auth/refresh", json=refresh_body(tokens)),
     )
+    assert sorted(response.status_code for response in responses) == [200, 401]
+    winner = next(response.json()["data"] for response in responses if response.status_code == 200)
+    assert (await client.get("/auth/me", headers=bearer_headers(winner))).status_code == 200
+    assert (await client.get("/auth/me", headers=bearer_headers(tokens))).status_code == 401
+
+
+async def test_email_domain_round_trip(client, api_database):
+    mixed, canonical = "Mixed@EXAMPLE.COM", "Mixed@example.com"
+    registered = await client.post("/auth/register", json=ACCOUNT | {"email": mixed})
+    assert registered.status_code == 201
+    public = registered.json()["data"]
+    assert public["email"] == canonical
+    for email in (mixed, canonical):
+        response = await login(client, email, LOGIN[1])
+        assert response.status_code == 200
+        assert response.json()["data"]["user"] == public
+
+    async with api_database.begin() as session:
+        users = SqlAlchemyUserRepository(session)
+        stored = await users.find_by_email(canonical)
+        legacy = await users.save(
+            User(
+                username="legacy",
+                email="legacy@EXAMPLE.COM",
+                password_hash=stored.password_hash,
+                role="user",
+            )
+        )
+
+    lower_account = {
+        "username": "legacy_lower",
+        "email": "legacy@example.com",
+        "password": "other-password-456",
+    }
+    lower = await client.post("/auth/register", json=lower_account)
     assert lower.status_code == 201
-    legacy_again = await client.get("/auth/me", auth=("legacy@EXAMPLE.COM", LOGIN[1]))
-    assert legacy_again.status_code == 200
-    assert legacy_again.json()["data"]["id"] == legacy.id
-    lower_again = await client.get("/auth/me", auth=("legacy@example.com", other_password))
-    assert lower_again.status_code == 200
-    assert lower_again.json()["data"]["id"] == lower.json()["data"]["id"]
-    assert (
-        await client.get("/auth/me", auth=("legacy@EXAMPLE.COM", other_password))
-    ).status_code == 401
-    assert (await client.get("/auth/me", auth=("legacy@example.com", LOGIN[1]))).status_code == 401
+    legacy_login = await login(client, legacy.email, LOGIN[1])
+    assert legacy_login.json()["data"]["user"]["id"] == legacy.id
+    lower_login = await login(client, lower_account["email"], lower_account["password"])
+    assert lower_login.json()["data"]["user"] == lower.json()["data"]
+    assert (await login(client, legacy.email, lower_account["password"])).status_code == 401
+    assert (await login(client, lower_account["email"], LOGIN[1])).status_code == 401

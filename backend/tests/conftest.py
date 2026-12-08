@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import httpx
 import pytest
 from alembic import command
 from alembic.config import Config
@@ -10,12 +11,13 @@ from sqlalchemy import text
 
 from backend.auth.repository import SqlAlchemyUserRepository
 from backend.core.db import create_engine_from_url, create_session_factory
+from backend.main import app
 from backend.reviews.repository import SqlAlchemyKeywordRepository, SqlAlchemyReviewRepository
 
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 
 RESET_SQL = """
-DROP TABLE IF EXISTS alembic_version, review_keywords, reviews, users CASCADE;
+DROP TABLE IF EXISTS alembic_version, auth_sessions, review_keywords, reviews, users CASCADE;
 DROP TYPE IF EXISTS user_role, topic_label, sentiment_label CASCADE;
 """
 
@@ -83,6 +85,21 @@ async def engine(request):
 async def postgres_engine():
     async with database_engine("postgres") as engine:
         yield engine
+
+
+@pytest.fixture
+async def client():
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as http:
+        yield http
+
+
+@pytest.fixture
+def api_database(engine, monkeypatch):
+    factory = create_session_factory(engine)
+    monkeypatch.setattr(app.state, "session_factory", factory, raising=False)
+    return factory
 
 
 @pytest.fixture

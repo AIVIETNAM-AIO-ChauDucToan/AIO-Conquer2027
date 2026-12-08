@@ -10,6 +10,7 @@ from backend.main import app
 from backend.reviews.models import Review
 
 from .conftest import database_engine, migrate
+from .test_auth import bearer_headers, login
 
 
 async def table_names(engine):
@@ -35,6 +36,7 @@ async def test_migration_cycle(migration_engine, monkeypatch):
         await migrate(engine, command.upgrade, "head")
         assert await table_names(engine) == {
             "alembic_version",
+            "auth_sessions",
             "users",
             "reviews",
             "review_keywords",
@@ -42,14 +44,17 @@ async def test_migration_cycle(migration_engine, monkeypatch):
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as client:
-            response = await client.get("/auth/admin", auth=("admin@example.com", "admin1234"))
+            admin = (await login(client, "admin@example.com", "admin1234")).json()["data"]
+            response = await client.get("/auth/admin", headers=bearer_headers(admin))
             assert response.status_code == 200
             assert response.json()["data"]["role"] == "admin"
-            user_auth = ("user@example.com", "user1234")
-            response = await client.get("/auth/user", auth=user_auth)
+            user = (await login(client, "user@example.com", "user1234")).json()["data"]
+            response = await client.get("/auth/user", headers=bearer_headers(user))
             assert response.status_code == 200
             assert response.json()["data"]["role"] == "user"
-            assert (await client.get("/auth/admin", auth=user_auth)).status_code == 403
+            assert (
+                await client.get("/auth/admin", headers=bearer_headers(user))
+            ).status_code == 403
         if attempt == 0:
             await migrate(engine, command.downgrade, "0002_seed_default_admin")
             async with factory() as session:

@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import EmailStr, Field, SecretStr, StringConstraints
 
@@ -18,6 +18,16 @@ class RegisterRequest(BaseRequest):
     password: SecretStr = Field(min_length=8, max_length=256)
 
 
+class LoginRequest(BaseRequest):
+    # Keep the email spelling for existing accounts that predate normalization.
+    email: Annotated[str, StringConstraints(min_length=1, max_length=255, pattern=r"^[^\x00]+$")]
+    password: SecretStr = Field(max_length=256)
+
+
+class RefreshRequest(BaseRequest):
+    refresh_token: SecretStr
+
+
 class UserPublic(BaseResponse):
     id: int
     username: str
@@ -27,3 +37,11 @@ class UserPublic(BaseResponse):
     @classmethod
     def from_entity(cls, user: User) -> UserPublic:
         return cls(id=user.id, username=user.username, email=user.email, role=UserRole(user.role))
+
+
+class SessionTokens(BaseResponse):
+    user: UserPublic
+    access_token: str
+    refresh_token: str
+    token_type: Literal["bearer"] = "bearer"
+    expires_in: int

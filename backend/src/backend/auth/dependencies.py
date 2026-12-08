@@ -1,12 +1,9 @@
-from base64 import b64decode
+from fastapi import Depends
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from fastapi import Depends, Request
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
-from fastapi.security.utils import get_authorization_scheme_param
-
-from backend.auth.repository import SqlAlchemyUserRepository, UserRepository
-from backend.auth.schemas import UserPublic
-from backend.auth.service import authenticate_user
+from backend.auth.repository import AuthSessionRepository, SqlAlchemyUserRepository, UserRepository
+from backend.auth.schemas import RefreshRequest, UserPublic
+from backend.auth.sessions import TOKEN_FORMAT, token_digest, utc_now
 from backend.core.db import AsyncSession, get_session
 from backend.core.enums import UserRole
 from backend.core.exceptions import AppError
@@ -14,27 +11,23 @@ from backend.core.status_codes import AuthStatus
 
 
 def unauthorized() -> AppError:
-    return AppError(AuthStatus.INVALID_CREDENTIALS, headers={"WWW-Authenticate": "Basic"})
+    return AppError(AuthStatus.INVALID_TOKEN, headers={"WWW-Authenticate": "Bearer"})
 
 
-class BasicCredentials(HTTPBasic):
-    """Accept UTF-8 so every registered email and password can be used to log in."""
-
-    async def __call__(self, request: Request) -> HTTPBasicCredentials:
-        scheme, token = get_authorization_scheme_param(request.headers.get("Authorization"))
-        if scheme.lower() != "basic":
-            raise unauthorized()
-        try:
-            decoded = b64decode(token, validate=True).decode("utf-8")
-        except ValueError:
-            raise unauthorized() from None
-        email, separator, password = decoded.partition(":")
-        if not separator or not email or "\x00" in email:
-            raise unauthorized()
-        return HTTPBasicCredentials(username=email, password=password)
+bearer = HTTPBearer(auto_error=False)
 
 
-basic = BasicCredentials(auto_error=False)
+def access_digest(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)) -> str:
+    if credentials is None or not TOKEN_FORMAT.fullmatch(credentials.credentials):
+        raise unauthorized()
+    return token_digest(credentials.credentials)
+
+
+def refresh_digest(body: RefreshRequest) -> str:
+    token = body.refresh_token.get_secret_value()
+    if not TOKEN_FORMAT.fullmatch(token):
+        raise unauthorized()
+    return token_digest(token)
 
 
 def get_user_repository(
@@ -43,14 +36,20 @@ def get_user_repository(
     return SqlAlchemyUserRepository(session)
 
 
+def get_session_repository(
+    session: AsyncSession = Depends(get_session, scope="function"),
+) -> AuthSessionRepository:
+    return AuthSessionRepository(session)
+
+
 async def get_current_user(
-    credentials: HTTPBasicCredentials = Depends(basic),
-    users: UserRepository = Depends(get_user_repository),
+    digest: str = Depends(access_digest),
+    sessions: AuthSessionRepository = Depends(get_session_repository),
 ) -> UserPublic:
-    user = await authenticate_user(users, credentials.username, credentials.password)
+    user = await sessions.user_for_access(digest, utc_now())
     if user is None:
         raise unauthorized()
-    return user
+    return UserPublic.from_entity(user)
 
 
 def require_roles(*roles: UserRole):

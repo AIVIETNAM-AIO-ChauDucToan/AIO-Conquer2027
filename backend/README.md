@@ -51,14 +51,23 @@ HTTP 422 if the request also contains a `role` field:
 `core/security.py`. `auth/schemas.py` defines registration and public account fields.
 `core/db.py` opens a transaction per request and commits before the response is sent.
 Set `DATABASE_URL` and apply the migrations below before using account routes.
-Protected requests use HTTP Basic with the account email and password. Use HTTPS in deployment.
+Protected requests use `Authorization: Bearer <access_token>`. Use HTTPS in deployment.
 
 | Route | Access and result |
 | --- | --- |
 | `POST /auth/register` | Public. Send username, email and password (8–256 characters). Creates a user and returns 201. Duplicate usernames or emails return 409. |
+| `POST /auth/login` | Send `email` and `password`. Returns the user, access token, refresh token, token type and access lifetime in seconds inside `data`. |
+| `POST /auth/refresh` | Send `refresh_token`. Returns the same payload as login. Replace both tokens with the returned pair. |
+| `POST /auth/logout` | Send `refresh_token`. Revokes both tokens for that session and returns 204. |
 | `GET /auth/me` | Returns the authenticated user's ID, username, email and API role. |
 | `GET /auth/user` | Regular users and admins. |
 | `GET /auth/admin` | Admins only. Regular users receive 403. |
+
+Invalid or expired bearer tokens return 401. A session expires at its original
+refresh deadline. Each successful refresh replaces both tokens for that session.
+PostgreSQL stores only token digests. Set `ACCESS_TOKEN_TTL_SECONDS` and
+`REFRESH_TOKEN_TTL_SECONDS` to positive integers to adjust the lifetimes. They
+default to 900 and 604800 seconds, respectively.
 
 The API and database share the lowercase values defined in `src/backend/core/enums.py`.
 `UserRole` contains `user` and `admin`. `TopicLabel` contains `lecturer`, `curriculum`,
@@ -78,7 +87,8 @@ uv run --env-file ../.env alembic current
 
 On a fresh database, revision 0001 creates the tables, 0002 seeds the admin, and
 0003 seeds the regular user. Revision 0004 adds review modules and source IDs.
-Existing reviews are assigned to General. Alembic records the current revision in
+Existing reviews are assigned to General. Revision 0005 adds bearer sessions.
+Alembic records the current revision in
 `alembic_version` and applies only pending revisions on subsequent runs. API startup
 opens the database engine. Run the upgrade explicitly after pulling new migrations.
 
@@ -164,7 +174,7 @@ verification, including case-sensitive email uniqueness and lookup. MySQL has no
 
 Run `just test` from the repository root. Extra arguments go to pytest, for example `just test -q`.
 
-Auth service unit tests, ASGI contract tests and SQLite repository tests run without PostgreSQL. Database integration tests need a PostgreSQL database that they can wipe: they drop and recreate the three tables and enums before every test. Without `TEST_DATABASE_URL` they are skipped. As a safety check, they refuse to run unless the test database name ends in `_test` and is not the same database as `DATABASE_URL`.
+Auth service unit tests, ASGI contract tests and SQLite repository tests run without PostgreSQL. Database integration tests need a PostgreSQL database that they can wipe: they drop and recreate the application tables and enums before every test. Without `TEST_DATABASE_URL` they are skipped. As a safety check, they refuse to run unless the test database name ends in `_test` and is not the same database as `DATABASE_URL`.
 
 With the [Docker database](../db/README.md#setup) running and `.env` copied from `.env.example`, run from `backend/`:
 

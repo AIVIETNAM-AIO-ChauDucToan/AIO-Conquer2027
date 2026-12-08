@@ -40,6 +40,9 @@ class AuthStatus:
     INVALID_CREDENTIALS: Final[StatusCode] = StatusCode(
         "AUTH_401_INVALID_CREDENTIALS", 401, "Invalid email or password"
     )
+    INVALID_TOKEN: Final[StatusCode] = StatusCode(
+        "AUTH_401_INVALID_TOKEN", 401, "Invalid or expired token"
+    )
     INSUFFICIENT_PERMISSIONS: Final[StatusCode] = StatusCode(
         "AUTH_403_INSUFFICIENT_PERMISSIONS", 403, "Insufficient permissions"
     )
