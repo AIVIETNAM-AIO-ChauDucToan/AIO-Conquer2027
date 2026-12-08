@@ -5,7 +5,8 @@ from pathlib import Path
 import streamlit as st
 
 from app.admin_filters import PERIODS, filter_records, sample_records
-from app.auth_client import SignInError, authenticate
+from app.auth_client import ApiError, SessionExpired
+from app.session_ui import restore_account, sign_in, sign_out
 from app.feedback_time import age_label, elapsed_since, initialize_recent, utc_now
 from app.navigation import DASHBOARD, FEEDBACK_DETAIL, IMPORT_DATA, LOGIN, MY_FEEDBACK, ROLE_MENUS, SUBMIT_FEEDBACK
 from app.sample_data import COLUMNS, MODULES, RECENT, ROWS, TOPIC_HINTS, TOPIC_LABELS, csv_bytes
@@ -30,29 +31,6 @@ def go(page):
         s.selected = None
         s.fb_editing = False
     s.page = page
-
-
-def sign_in():
-    email = s.login_email.strip()
-    password = s.pop("login_password", "")
-    if not email or not password:
-        s.login_error = "Vui lòng nhập email và mật khẩu."
-        return
-    try:
-        account = authenticate(email, password)
-    except SignInError as exc:
-        s.login_error = str(exc)
-        return
-    remembered_email = email if s.remember_login else ""
-    s.clear()
-    s.remembered_email = remembered_email
-    s.account = account
-
-
-def sign_out():
-    remembered_email = s.get("remembered_email", "")
-    s.clear()
-    s.remembered_email = remembered_email
 
 
 def nav(label, target, icon):
@@ -87,7 +65,15 @@ def user_initials(name):
     return (parts[0][:2] if parts else "?").upper()
 
 
-account = s.get("account") or {}
+try:
+    account = restore_account()
+except SessionExpired:
+    st.rerun()
+except ApiError as exc:
+    st.error(str(exc))
+    st.button("Thử lại")
+    st.button("Đăng xuất", on_click=sign_out)
+    st.stop()
 student = account.get("role") == "user"
 menu = ROLE_MENUS.get(account.get("role"), {})
 if s.page not in menu:
