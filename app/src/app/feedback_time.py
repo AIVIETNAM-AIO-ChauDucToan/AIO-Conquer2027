@@ -1,13 +1,11 @@
 from datetime import UTC, datetime, timedelta
 
 
-def elapsed_since(timestamp, now=None):
+def age_label(timestamp, now=None):
     created = datetime.fromisoformat(timestamp)
-    now = now or datetime.now(UTC)
-    return max(now - created, timedelta())
-
-
-def age_label(elapsed):
+    elapsed = (now or datetime.now(UTC)) - created
+    if elapsed < timedelta():
+        return created.strftime("%d/%m/%Y · %H:%M")
     if elapsed.days:
         return f"{elapsed.days} ngày trước"
     minutes = elapsed // timedelta(minutes=1)

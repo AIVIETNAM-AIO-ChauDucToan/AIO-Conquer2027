@@ -1,5 +1,5 @@
 from collections import Counter
-from datetime import datetime
+from datetime import UTC, datetime
 from html import escape
 from pathlib import Path
 
@@ -7,12 +7,13 @@ import streamlit as st
 
 from app.admin_filters import PERIODS, filter_records
 from app.auth_client import ApiError, SessionExpired
-from app.feedback_time import age_label, elapsed_since
+from app.feedback_time import age_label
 from app.navigation import (
     DASHBOARD, FEEDBACK_DETAIL, IMPORT_DATA, LOGIN, MY_FEEDBACK, ROLE_MENUS, SUBMIT_FEEDBACK,
 )
 from app.review_data import (
-    COLUMNS, MODULE_ORDER, TOPIC_HINTS, TOPIC_LABELS, admin_rows, csv_bytes, module_label, module_option, ordered_reviews,
+    COLUMNS, MODULE_ORDER, TOPIC_HINTS, TOPIC_LABELS, admin_rows, module_label, module_option, ordered_reviews,
+    spreadsheet_csv_bytes,
 )
 from app.session_ui import api_request, restore_account, sign_in, sign_out
 
@@ -154,15 +155,17 @@ if page == SUBMIT_FEEDBACK:
                 on_click=go,
                 args=(MY_FEEDBACK,),
             )
-        if reviews:
+        now = datetime.now(UTC)
+        recent = [item for item in reviews if datetime.fromisoformat(item["timestamp"]) <= now][:3]
+        if recent:
             recent_cols = st.columns(3)
-            for index, item in enumerate(reviews[:3]):
+            for index, item in enumerate(recent):
                 with recent_cols[index].container(border=True, key=f"recent_card_{index}"):
                     st.badge(module_label(item["module_type"]), color="green")
                     st.html(f'<p class="recent-message">{escape(item["review_text"])}</p>')
-                    st.caption(f':material/schedule: {age_label(elapsed_since(item["timestamp"]))}')
+                    st.caption(f':material/schedule: {age_label(item["timestamp"], now)}')
         else:
-            st.caption("Bạn chưa gửi feedback nào.")
+            st.caption("Chưa có feedback gần đây.")
     st.stop()
 
 if page == MY_FEEDBACK:
@@ -173,7 +176,7 @@ if page == MY_FEEDBACK:
 
 def render_scope_counts(rows):
     if SHOW_ADMIN_SIDEBAR_ACTIONS:
-        sidebar_export.download_button("Xuất báo cáo", csv_bytes(COLUMNS, rows), "feedback.csv", "text/csv",
+        sidebar_export.download_button("Xuất báo cáo", spreadsheet_csv_bytes(COLUMNS, rows), "feedback.csv", "text/csv",
                                        icon=":material/download:", type="tertiary", width="stretch")
     counts = Counter(row[2] for row in rows)
     with rail_counts.container():
@@ -259,7 +262,7 @@ else:
 header_count.caption(caption)
 export_slot.download_button(
     "Xuất báo cáo" if page == DASHBOARD else "Xuất CSV",
-    csv_bytes(COLUMNS, rows),
+    spreadsheet_csv_bytes(COLUMNS, rows),
     "aio-feedback.csv",
     "text/csv",
     type="primary" if page == DASHBOARD else "secondary",

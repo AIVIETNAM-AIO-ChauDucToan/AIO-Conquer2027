@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from app.admin_filters import filter_records, record_date
-from app.review_data import admin_rows, csv_bytes
+from app.review_data import admin_rows, spreadsheet_csv_bytes
 from login_helper import app_fixture, review, sign_in
 
 
@@ -25,7 +25,7 @@ class AdminPeriodTest(unittest.TestCase):
         older = review(7, "Another lesson", timestamp=f"{today - timedelta(days=8)}T00:00:00Z")
         app, store, _, send = self.enterContext(app_fixture([recent, older]))
         sign_in(app, store, "admin")
-        with patch("app.review_data.csv_bytes", wraps=csv_bytes) as export:
+        with patch("app.review_data.spreadsheet_csv_bytes", wraps=spreadsheet_csv_bytes) as export:
             app.selectbox(key="period").set_value("7 ngày gần nhất").run()
             self.assertEqual(export.call_args.args[1], admin_rows([recent]))
             app.button(key="nav_Feedback chi tiết").click().run()
