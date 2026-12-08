@@ -1,10 +1,12 @@
 from abc import abstractmethod
 from collections.abc import Iterable
 from decimal import Decimal
+from itertools import batched
 from typing import TypedDict
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, insert, select, update
 
+from backend.auth.models import User
 from backend.core.enums import SentimentLabel
 from backend.core.repository import BaseRepository, SqlAlchemyRepository, savepoint
 from backend.reviews.models import Review, ReviewKeyword
@@ -39,7 +41,7 @@ class ReviewRepository(BaseRepository[Review, int]):
     async def list_unanalyzed(self, limit: int = 100) -> list[Review]: ...
 
     @abstractmethod
-    async def soft_delete(self, review_id: int) -> bool: ...
+    async def soft_delete(self, review_id: int, *, user_id: int | None = None) -> bool: ...
 
     @abstractmethod
     async def restore(self, review_id: int) -> bool: ...
@@ -93,16 +95,42 @@ class SqlAlchemyReviewRepository(SqlAlchemyRepository[Review, int], ReviewReposi
         )
         return list(await self.session.scalars(stmt))
 
-    async def _set_deleted(self, review_id: int, flag: bool) -> bool:
+    async def list_active(
+        self, *, user_id: int | None = None, module_type: str | None = None
+    ) -> list[tuple[Review, str]]:
+        stmt = select(Review, User.username).join(User).where(~Review.is_deleted)
+        if user_id is not None:
+            stmt = stmt.where(Review.user_id == user_id)
+        if module_type is not None:
+            stmt = stmt.where(Review.module_type == module_type)
+        stmt = stmt.order_by(Review.created_at.desc(), Review.id.desc())
+        return [(review, username) for review, username in await self.session.execute(stmt)]
+
+    async def existing_author_ids(self, user_ids: set[int], *, lock: bool) -> set[int]:
+        found = set()
+        for batch in batched(sorted(user_ids), 10_000, strict=False):
+            stmt = select(User.id).where(User.id.in_(batch)).order_by(User.id)
+            if lock:
+                # Keep the referenced users present until the enclosing import commits.
+                stmt = stmt.with_for_update(read=True, key_share=True)
+            found.update(await self.session.scalars(stmt))
+        return found
+
+    async def insert_bulk(self, rows: list[dict[str, object]]) -> None:
+        await self.session.execute(insert(Review), rows)
+
+    async def _set_deleted(self, review_id: int, flag: bool, user_id: int | None = None) -> bool:
         stmt = (
             update(Review)
             .where(Review.id == review_id, Review.is_deleted != flag)
             .values(is_deleted=flag)
         )
+        if user_id is not None:
+            stmt = stmt.where(Review.user_id == user_id)
         return (await self.session.execute(stmt)).rowcount == 1
 
-    async def soft_delete(self, review_id: int) -> bool:
-        return await self._set_deleted(review_id, True)
+    async def soft_delete(self, review_id: int, *, user_id: int | None = None) -> bool:
+        return await self._set_deleted(review_id, True, user_id)
 
     async def restore(self, review_id: int) -> bool:
         return await self._set_deleted(review_id, False)

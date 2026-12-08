@@ -73,6 +73,25 @@ The API and database share the lowercase values defined in `src/backend/core/enu
 `UserRole` contains `user` and `admin`. `TopicLabel` contains `lecturer`, `curriculum`,
 `facility`, and `others`. `SentimentLabel` contains `positive`, `neutral`, and `negative`.
 
+## Feedback API
+
+| Route | Request and result |
+| --- | --- |
+| `POST /reviews` | Send `review_text` and `module_type`. Returns 201 with the new review under the signed-in account. |
+| `GET /reviews/me` | Lists the signed-in account's active reviews. |
+| `DELETE /reviews/{id}` | Soft-deletes a review owned by the signed-in account and returns 204. A missing, deleted, or other account's review returns 404. |
+| `GET /admin/reviews` | Lists active reviews for admins. Optional `module_type` selects one module. Omit it to list every module. |
+| `POST /admin/imports/preview` | Validates the uploaded CSV and returns `data.count` and up to 50 rows in `data.rows`. |
+| `POST /admin/imports/confirm` | Validates the CSV again, saves it in a single transaction, and returns `data.count`. |
+
+Send the original UTF-8 CSV bytes with `Content-Type: text/csv` for both import calls.
+Include `user_id,review_text,module_type,timestamp` in the header. Each row needs an
+existing user and nonblank review text. Valid modules are General and M01 through
+M10. A blank module means General. Use ISO 8601 timestamps. Values without an offset
+are interpreted as UTC, and a blank timestamp takes the confirmation time when
+saved. API timestamps are returned in UTC. A 422 identifies missing headers or
+invalid rows with fields such as `header.user_id` and `row.4.timestamp`.
+
 ## Database migrations
 
 From the repository root, run `just db` and, once PostgreSQL is ready, `just migrate`. Check the revision with `just migrate-status`, then start FastAPI with `just api`. These commands load the root `.env` automatically.

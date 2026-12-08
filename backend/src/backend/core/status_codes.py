@@ -17,6 +17,9 @@ class SystemStatus:
     METHOD_NOT_ALLOWED: Final[StatusCode] = StatusCode(
         "SYS_405_METHOD_NOT_ALLOWED", 405, "Method not allowed"
     )
+    UNSUPPORTED_MEDIA_TYPE: Final[StatusCode] = StatusCode(
+        "SYS_415_UNSUPPORTED_MEDIA_TYPE", 415, "Unsupported media type"
+    )
     VALIDATION_ERROR: Final[StatusCode] = StatusCode(
         "SYS_422_VALIDATION_ERROR", 422, "Request validation failed"
     )

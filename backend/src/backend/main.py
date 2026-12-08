@@ -9,6 +9,8 @@ from .core.exceptions import register_exception_handlers
 from .core.schemas import ErrorResponse
 from .core.status_codes import SystemStatus
 from .health.router import router as health_router
+from .reviews.router import admin_router
+from .reviews.router import router as reviews_router
 
 
 @asynccontextmanager
@@ -35,3 +37,5 @@ app = FastAPI(
 register_exception_handlers(app)
 app.include_router(health_router)
 app.include_router(auth_router)
+app.include_router(reviews_router)
+app.include_router(admin_router)
