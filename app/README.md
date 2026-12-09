@@ -1,6 +1,6 @@
 # Streamlit demo
 
-The dashboard, CSV imports and learner feedback use FastAPI. The Streamlit server holds the API tokens and uses an opaque HttpOnly cookie to restore the browser session. Use one Streamlit process for the demo. Restarting it requires users to sign in again. The "Ghi nhớ đăng nhập" checkbox controls whether the cookie persists after the browser closes.
+The dashboard, CSV imports and learner feedback use FastAPI. The Streamlit server holds the API tokens and uses an opaque HttpOnly cookie to restore the browser session for fifteen minutes. Use one Streamlit process for the demo. Restarting it requires users to sign in again. The "Ghi nhớ đăng nhập" checkbox controls whether the cookie persists after the browser closes within that fifteen-minute window.
 
 ## Run
 

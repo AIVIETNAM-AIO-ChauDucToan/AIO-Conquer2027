@@ -10,12 +10,20 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import text
 
+from backend.auth.rate_limit import login_rate_limiter
 from backend.auth.repository import SqlAlchemyUserRepository
 from backend.core.db import create_engine_from_url, create_session_factory
 from backend.main import app
 from backend.reviews.repository import SqlAlchemyKeywordRepository, SqlAlchemyReviewRepository
 
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
+
+
+@pytest.fixture(autouse=True)
+def clear_login_rate_limiter():
+    login_rate_limiter.clear()
+    yield
+    login_rate_limiter.clear()
 
 RESET_SQL = (
     "DROP TABLE IF EXISTS alembic_version, auth_sessions, review_import_receipts, "

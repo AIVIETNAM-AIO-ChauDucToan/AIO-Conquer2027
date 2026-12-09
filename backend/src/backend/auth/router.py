@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
 
 from backend.auth.dependencies import (
     get_current_user,
@@ -9,6 +9,7 @@ from backend.auth.dependencies import (
     require_user,
     unauthorized,
 )
+from backend.auth.rate_limit import login_rate_limiter
 from backend.auth.repository import AuthSessionRepository, UserRepository
 from backend.auth.schemas import LoginRequest, RegisterRequest, SessionTokens, UserPublic
 from backend.auth.service import UserConflict, authenticate_user, register_user
@@ -60,18 +61,31 @@ async def register(
 
 @router.post(
     "/login",
-    responses={AuthStatus.INVALID_CREDENTIALS.http_status: {"model": ErrorResponse}},
+    responses={
+        AuthStatus.INVALID_CREDENTIALS.http_status: {"model": ErrorResponse},
+        AuthStatus.RATE_LIMITED.http_status: {"model": ErrorResponse},
+    },
 )
 async def login(
     body: LoginRequest,
+    request: Request,
     response: Response,
     users: UserRepository = Depends(get_user_repository),
     sessions: AuthSessionRepository = Depends(get_session_repository),
     lifetimes: TokenLifetimes = Depends(get_token_lifetimes),
 ) -> ApiResponse[SessionTokens]:
+    client_ip = request.client.host if request.client else "unknown"
+    retry_after = login_rate_limiter.retry_after(client_ip, body.email)
+    if retry_after is not None:
+        raise AppError(AuthStatus.RATE_LIMITED, headers={"Retry-After": str(retry_after)})
+
     user = await authenticate_user(users, body.email, body.password.get_secret_value())
     if user is None:
+        retry_after = login_rate_limiter.record_failure(client_ip, body.email)
+        if retry_after is not None:
+            raise AppError(AuthStatus.RATE_LIMITED, headers={"Retry-After": str(retry_after)})
         raise AppError(AuthStatus.INVALID_CREDENTIALS)
+    login_rate_limiter.reset(client_ip, body.email)
     response.headers["Cache-Control"] = "no-store"
     return ApiResponse.from_status(
         AuthStatus.AUTHENTICATED, issue_session(sessions, user, lifetimes)

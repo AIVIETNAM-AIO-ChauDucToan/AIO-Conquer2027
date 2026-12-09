@@ -8,7 +8,7 @@ from sqlalchemy import select, update
 from backend.auth.dependencies import get_user_repository
 from backend.auth.models import AuthSession, User
 from backend.auth.repository import SqlAlchemyUserRepository
-from backend.auth.sessions import token_digest
+from backend.auth.sessions import get_token_lifetimes, token_digest
 from backend.core.db import create_session_factory
 from backend.core.status_codes import AuthStatus, HealthStatus, SystemStatus
 from backend.main import app
@@ -17,6 +17,11 @@ from .test_auth_service import FakeUserRepository
 
 ACCOUNT = {"username": "Lan", "email": "lan@example.com", "password": "học:tốt123"}
 LOGIN = (ACCOUNT["email"], ACCOUNT["password"])
+
+
+def test_default_access_token_lifetime_is_fifteen_minutes(monkeypatch):
+    monkeypatch.delenv("ACCESS_TOKEN_TTL_SECONDS", raising=False)
+    assert get_token_lifetimes().access.total_seconds() == 900
 
 
 def success(status, data):
@@ -113,6 +118,34 @@ async def test_uniform_auth_failures(client, api_database):
         response = await client.post("/auth/refresh", json={"refresh_token": token})
         assert response.status_code == 401
         assert response.json() == failure(AuthStatus.INVALID_TOKEN)
+
+
+async def test_login_rate_limit_blocks_repeated_failures(client, api_database):
+    await client.post("/auth/register", json=ACCOUNT)
+    for _ in range(5):
+        response = await login(client, LOGIN[0], "wrong")
+        assert response.status_code == 401
+
+    limited = await login(client, LOGIN[0], "wrong")
+    assert limited.status_code == 429
+    assert limited.headers["Retry-After"]
+    assert limited.json() == failure(AuthStatus.RATE_LIMITED)
+
+    # The limiter can be reset by the test harness after the lockout.
+    from backend.auth.rate_limit import login_rate_limiter
+
+    login_rate_limiter.clear()
+    assert (await login(client, *LOGIN)).status_code == 200
+
+
+async def test_successful_login_resets_login_failures(client, api_database):
+    await client.post("/auth/register", json=ACCOUNT)
+    for _ in range(4):
+        assert (await login(client, LOGIN[0], "wrong")).status_code == 401
+    assert (await login(client, *LOGIN)).status_code == 200
+    for _ in range(5):
+        assert (await login(client, LOGIN[0], "wrong")).status_code == 401
+    assert (await login(client, LOGIN[0], "wrong")).status_code == 429
 
 
 async def test_registration_input_and_conflicts(client, users):
