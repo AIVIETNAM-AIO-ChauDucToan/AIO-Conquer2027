@@ -29,8 +29,6 @@ _local-env:
     trap 'rm -f "$temporary_env"' EXIT
     db_port=${DB_PORT:-5433}
     postgres_password=$(openssl rand -hex 24)
-    admin_password=$(openssl rand -hex 24)
-    user_password=$(openssl rand -hex 24)
     member_password=$(openssl rand -hex 24)
     database_url="postgresql://aio:$postgres_password@127.0.0.1:$db_port/aio"
     {
@@ -38,12 +36,10 @@ _local-env:
         printf 'POSTGRES_PASSWORD=%s\n' "$postgres_password"
         printf 'DATABASE_URL=%s\n' "$database_url"
         printf 'TEST_DATABASE_URL=%s_test\n' "$database_url"
-        printf 'DEFAULT_ADMIN_PASSWORD=%s\n' "$admin_password"
-        printf 'DEFAULT_USER_PASSWORD=%s\n' "$user_password"
         printf 'DEMO_MEMBER_PASSWORD=%s\n' "$member_password"
     } > "$temporary_env"
     if ln "$temporary_env" .env 2>/dev/null; then
-        echo "Created .env with private local database and sign-in passwords."
+        echo "Created .env with private local database and demo member passwords."
     else
         test -f .env
     fi

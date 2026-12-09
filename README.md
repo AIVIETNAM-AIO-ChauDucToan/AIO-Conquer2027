@@ -26,9 +26,9 @@ It installs the required dependencies on first use. Open
 for the API docs. Keep the terminal open and press Ctrl+C to stop the app processes.
 
 The first run needs OpenSSL and an internet connection. If `.env` is absent,
-`just run` creates it with private passwords. Sign in as `admin@example.com` or
-`user@example.com` with the corresponding `DEFAULT_ADMIN_PASSWORD` or
-`DEFAULT_USER_PASSWORD` in your local `.env`. Share [`.env.example`](.env.example)
+`just run` creates it with private database and demo member passwords. Sign in as
+`admin@example.com` with `admin1234`, or `user@example.com` with `user1234`.
+Share [`.env.example`](.env.example)
 for configuration. See the [database setup guide](db/README.md#setup) for manual
 configuration.
 

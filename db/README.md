@@ -31,9 +31,8 @@ cp .env.example .env  # First setup only
 Fill in the ignored `.env` with a private `POSTGRES_PASSWORD` and the matching
 `DATABASE_URL`. Build the URL in the format shown in `.env.example`, with the
 password percent-encoded if it contains URL special characters. Set an optional
-`TEST_DATABASE_URL` for the disposable test database. Supply different private
-account passwords in `DEFAULT_ADMIN_PASSWORD` and `DEFAULT_USER_PASSWORD` for
-the initial migration.
+`TEST_DATABASE_URL` for the disposable test database. The initial migration
+creates `admin@example.com` / `admin1234` and `user@example.com` / `user1234`.
 
 ```sh
 just db

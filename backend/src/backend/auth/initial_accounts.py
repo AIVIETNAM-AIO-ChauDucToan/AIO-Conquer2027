@@ -40,14 +40,8 @@ def seed_initial_account(role: UserRole) -> None:
     if not op.get_context().as_sql and op.get_bind().scalar(sa.select(existing.exists())):
         return
 
-    password_variable = f"DEFAULT_{role.name}_PASSWORD"
-    password = os.getenv(password_variable, "")
-    if not password.strip():
-        raise ValueError(f"Set {password_variable} to create the default {role.value} account")
-    try:
-        account = RegisterRequest(**identity.model_dump(), password=password)
-    except ValidationError:
-        raise ValueError(f"{password_variable} must be 8–256 characters") from None
+    password = "admin1234" if role == UserRole.ADMIN else "user1234"
+    account = RegisterRequest(**identity.model_dump(), password=password)
 
     # The conditional INSERT also runs in offline migration scripts.
     values = sa.select(
