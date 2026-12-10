@@ -68,13 +68,16 @@ refresh deadline. Each successful refresh replaces both tokens for that session.
 PostgreSQL stores only token digests. Set `ACCESS_TOKEN_TTL_SECONDS` and
 `REFRESH_TOKEN_TTL_SECONDS` to positive integers to adjust the lifetimes. They
 default to 900 and 604800 seconds, respectively. The Streamlit browser cookie
-also expires after 900 seconds, so a browser session cannot restore a login
-outside the fifteen-minute window.
+expires after 604800 seconds, so a browser session lasts as long as the
+refresh token.
 
-Login failures are rate-limited by client IP and normalized email. Five failed
+Login failures are rate-limited per account (normalized email). Five failed
 attempts within 900 seconds are allowed; the next attempt returns 429 with a
 `Retry-After` header. Configure `LOGIN_RATE_LIMIT_MAX_FAILURES` and
-`LOGIN_RATE_LIMIT_WINDOW_SECONDS` for a different limit. The current limiter is
+`LOGIN_RATE_LIMIT_WINDOW_SECONDS` for a different limit. A successful login
+clears that account's failures. The client IP is not used because logins reach
+the API through the Streamlit server, so every user shares its address. The
+current limiter is
 per process, so production deployments with multiple workers should use a
 shared rate-limit store or an API gateway.
 

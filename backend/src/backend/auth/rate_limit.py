@@ -27,7 +27,12 @@ def get_login_rate_limit_config() -> LoginRateLimitConfig:
 
 
 class LoginRateLimiter:
-    """Limit failed logins by client address and normalized email."""
+    """Limit failed logins per account, keyed by normalized email.
+
+    Logins reach the API through the Streamlit server, so the client address is
+    the same for every user and is not used: one person's typos must not lock
+    out everyone else.
+    """
 
     def __init__(self, config: LoginRateLimitConfig):
         self.config = config
@@ -35,49 +40,46 @@ class LoginRateLimiter:
         self._lock = Lock()
 
     @staticmethod
-    def keys(client_ip: str, email: str) -> tuple[str, str]:
-        return f"ip:{client_ip}", f"email:{email.strip().casefold()}"
+    def key(email: str) -> str:
+        return email.strip().casefold()
 
-    def retry_after(self, client_ip: str, email: str, now: float | None = None) -> int | None:
+    def retry_after(self, email: str, now: float | None = None) -> int | None:
         current = monotonic() if now is None else now
         with self._lock:
-            retry_after = self._retry_after_locked(self.keys(client_ip, email), current)
-            return retry_after
+            return self._retry_after_locked(self.key(email), current)
 
-    def record_failure(self, client_ip: str, email: str, now: float | None = None) -> int | None:
+    def record_failure(self, email: str, now: float | None = None) -> int | None:
         current = monotonic() if now is None else now
         with self._lock:
-            keys = self.keys(client_ip, email)
-            for key in keys:
-                failures = self._failures[key]
-                self._discard_expired(failures, current)
-                failures.append(current)
-            if any(len(self._failures[key]) > self.config.max_failures for key in keys):
-                return self._retry_after_locked(keys, current)
+            key = self.key(email)
+            failures = self._failures[key]
+            self._discard_expired(failures, current)
+            failures.append(current)
+            if len(failures) > self.config.max_failures:
+                return self._retry_after_locked(key, current)
             return None
 
-    def reset(self, client_ip: str, email: str) -> None:
+    def reset(self, email: str) -> None:
+        """Clear an account's failures after its owner signs in."""
         with self._lock:
-            for key in self.keys(client_ip, email):
-                self._failures.pop(key, None)
+            self._failures.pop(self.key(email), None)
 
     def clear(self) -> None:
         with self._lock:
             self._failures.clear()
 
-    def _retry_after_locked(self, keys: tuple[str, str], now: float) -> int | None:
-        retry_after = 0
-        for key in keys:
-            failures = self._failures.get(key)
-            if not failures:
-                continue
-            self._discard_expired(failures, now)
-            if len(failures) >= self.config.max_failures:
-                retry_after = max(
-                    retry_after,
-                    ceil(self.config.window_seconds - (now - failures[0])),
-                )
-        return retry_after or None
+    def _retry_after_locked(self, key: str, now: float) -> int | None:
+        failures = self._failures.get(key)
+        if not failures:
+            return None
+        self._discard_expired(failures, now)
+        if not failures:
+            # Drop idle accounts so the table does not grow without bound.
+            del self._failures[key]
+            return None
+        if len(failures) < self.config.max_failures:
+            return None
+        return ceil(self.config.window_seconds - (now - failures[0]))
 
     def _discard_expired(self, failures: deque[float], now: float) -> None:
         cutoff = now - self.config.window_seconds

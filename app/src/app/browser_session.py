@@ -11,9 +11,10 @@ from app.auth_client import ApiSession
 
 COOKIE_NAME = "aio_browser_session"
 BRIDGE_PATH = "/aio-session"
-# The browser cookie and in-process session have the same boundary as the API
-# access token. This keeps a stale cookie from restoring an old login.
-SESSION_MAX_AGE = 15 * 60
+# The browser cookie and in-process session last as long as the API session
+# (the refresh token's default 7-day lifetime). Access tokens are still refreshed
+# every fifteen minutes behind the scenes.
+SESSION_MAX_AGE = 7 * 24 * 60 * 60
 HANDOFF_MAX_AGE = 60
 
 

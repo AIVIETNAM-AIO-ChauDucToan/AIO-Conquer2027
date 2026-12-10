@@ -7,6 +7,7 @@ from sqlalchemy import select, update
 
 from backend.auth.dependencies import get_user_repository
 from backend.auth.models import AuthSession, User
+from backend.auth.rate_limit import LoginRateLimitConfig, LoginRateLimiter
 from backend.auth.repository import SqlAlchemyUserRepository
 from backend.auth.sessions import get_token_lifetimes, token_digest
 from backend.core.db import create_session_factory
@@ -130,15 +131,21 @@ async def test_login_rate_limit_blocks_repeated_failures(client, api_database):
     assert limited.status_code == 429
     assert limited.headers["Retry-After"]
     assert limited.json() == failure(AuthStatus.RATE_LIMITED)
-
-    # The limiter can be reset by the test harness after the lockout.
-    from backend.auth.rate_limit import login_rate_limiter
-
-    login_rate_limiter.clear()
-    assert (await login(client, *LOGIN)).status_code == 200
+    # The lock applies even to the correct password.
+    assert (await login(client, *LOGIN)).status_code == 429
 
 
-async def test_successful_login_resets_login_failures(client, api_database):
+def test_login_limit_is_per_account():
+    limiter = LoginRateLimiter(LoginRateLimitConfig(max_failures=5, window_seconds=900))
+    for _ in range(5):
+        assert limiter.record_failure("Lan@Example.com ", now=0) is None
+    assert limiter.retry_after("lan@example.com", now=100) == 800
+    # Another account is unaffected, even though every login shares one client address.
+    assert limiter.retry_after("other@example.com", now=100) is None
+    assert limiter.retry_after("lan@example.com", now=900) is None
+
+
+async def test_successful_login_resets_account_failures(client, api_database):
     await client.post("/auth/register", json=ACCOUNT)
     for _ in range(4):
         assert (await login(client, LOGIN[0], "wrong")).status_code == 401
@@ -146,6 +153,14 @@ async def test_successful_login_resets_login_failures(client, api_database):
     for _ in range(5):
         assert (await login(client, LOGIN[0], "wrong")).status_code == 401
     assert (await login(client, LOGIN[0], "wrong")).status_code == 429
+
+
+async def test_locked_account_does_not_block_other_accounts(client, api_database):
+    await client.post("/auth/register", json=ACCOUNT)
+    for _ in range(6):
+        await login(client, "someone@example.com", "wrong")
+    assert (await login(client, "someone@example.com", "wrong")).status_code == 429
+    assert (await login(client, *LOGIN)).status_code == 200
 
 
 async def test_registration_input_and_conflicts(client, users):

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Response
 
 from backend.auth.dependencies import (
     get_current_user,
@@ -68,24 +68,22 @@ async def register(
 )
 async def login(
     body: LoginRequest,
-    request: Request,
     response: Response,
     users: UserRepository = Depends(get_user_repository),
     sessions: AuthSessionRepository = Depends(get_session_repository),
     lifetimes: TokenLifetimes = Depends(get_token_lifetimes),
 ) -> ApiResponse[SessionTokens]:
-    client_ip = request.client.host if request.client else "unknown"
-    retry_after = login_rate_limiter.retry_after(client_ip, body.email)
+    retry_after = login_rate_limiter.retry_after(body.email)
     if retry_after is not None:
         raise AppError(AuthStatus.RATE_LIMITED, headers={"Retry-After": str(retry_after)})
 
     user = await authenticate_user(users, body.email, body.password.get_secret_value())
     if user is None:
-        retry_after = login_rate_limiter.record_failure(client_ip, body.email)
+        retry_after = login_rate_limiter.record_failure(body.email)
         if retry_after is not None:
             raise AppError(AuthStatus.RATE_LIMITED, headers={"Retry-After": str(retry_after)})
         raise AppError(AuthStatus.INVALID_CREDENTIALS)
-    login_rate_limiter.reset(client_ip, body.email)
+    login_rate_limiter.reset(body.email)
     response.headers["Cache-Control"] = "no-store"
     return ApiResponse.from_status(
         AuthStatus.AUTHENTICATED, issue_session(sessions, user, lifetimes)
