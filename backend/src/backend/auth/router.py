@@ -9,6 +9,7 @@ from backend.auth.dependencies import (
     require_user,
     unauthorized,
 )
+from backend.auth.rate_limit import login_rate_limiter
 from backend.auth.repository import AuthSessionRepository, UserRepository
 from backend.auth.schemas import LoginRequest, RegisterRequest, SessionTokens, UserPublic
 from backend.auth.service import UserConflict, authenticate_user, register_user
@@ -60,7 +61,10 @@ async def register(
 
 @router.post(
     "/login",
-    responses={AuthStatus.INVALID_CREDENTIALS.http_status: {"model": ErrorResponse}},
+    responses={
+        AuthStatus.INVALID_CREDENTIALS.http_status: {"model": ErrorResponse},
+        AuthStatus.RATE_LIMITED.http_status: {"model": ErrorResponse},
+    },
 )
 async def login(
     body: LoginRequest,
@@ -69,9 +73,17 @@ async def login(
     sessions: AuthSessionRepository = Depends(get_session_repository),
     lifetimes: TokenLifetimes = Depends(get_token_lifetimes),
 ) -> ApiResponse[SessionTokens]:
+    retry_after = login_rate_limiter.retry_after(body.email)
+    if retry_after is not None:
+        raise AppError(AuthStatus.RATE_LIMITED, headers={"Retry-After": str(retry_after)})
+
     user = await authenticate_user(users, body.email, body.password.get_secret_value())
     if user is None:
+        retry_after = login_rate_limiter.record_failure(body.email)
+        if retry_after is not None:
+            raise AppError(AuthStatus.RATE_LIMITED, headers={"Retry-After": str(retry_after)})
         raise AppError(AuthStatus.INVALID_CREDENTIALS)
+    login_rate_limiter.reset(body.email)
     response.headers["Cache-Control"] = "no-store"
     return ApiResponse.from_status(
         AuthStatus.AUTHENTICATED, issue_session(sessions, user, lifetimes)

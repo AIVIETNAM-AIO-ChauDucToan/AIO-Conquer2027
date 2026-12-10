@@ -11,6 +11,7 @@ from backend.auth.repository import AuthSessionRepository
 from backend.auth.schemas import SessionTokens, UserPublic
 
 TOKEN_FORMAT = re.compile(r"[A-Za-z0-9_-]{43}")
+DEFAULT_ACCESS_TOKEN_TTL_SECONDS = 900
 
 
 def utc_now() -> datetime:
@@ -36,7 +37,9 @@ class TokenLifetimes:
 
 def get_token_lifetimes() -> TokenLifetimes:
     return TokenLifetimes(
-        access=timedelta(seconds=_lifetime_seconds("ACCESS_TOKEN_TTL_SECONDS", 900)),
+        access=timedelta(
+            seconds=_lifetime_seconds("ACCESS_TOKEN_TTL_SECONDS", DEFAULT_ACCESS_TOKEN_TTL_SECONDS)
+        ),
         refresh=timedelta(seconds=_lifetime_seconds("REFRESH_TOKEN_TTL_SECONDS", 604800)),
     )
 

@@ -46,7 +46,15 @@ class LoginTest(unittest.TestCase):
 
     def test_failed_login_explains_rejection_and_unavailable_api(self):
         for reply, expected in (
-            ({"return_value": httpx.Response(401)}, "Email hoặc mật khẩu không đúng."),
+            (
+                {"return_value": httpx.Response(401)},
+                "Email hoặc mật khẩu không đúng. "
+                "Lưu ý: tài khoản sẽ bị tạm khóa 15 phút sau 5 lần đăng nhập sai.",
+            ),
+            (
+                {"return_value": httpx.Response(429, headers={"Retry-After": "61"})},
+                "Tài khoản tạm thời bị khóa do đăng nhập sai 5 lần. Vui lòng thử lại sau 2 phút.",
+            ),
             ({"return_value": httpx.Response(403)}, "Tài khoản của bạn không có quyền truy cập."),
             ({"return_value": httpx.Response(503)}, "Dịch vụ đăng nhập đang gặp sự cố. Vui lòng thử lại sau."),
             ({"side_effect": httpx.ConnectError("offline")}, "Không thể kết nối với dịch vụ đăng nhập. Vui lòng thử lại sau."),
