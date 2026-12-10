@@ -3,7 +3,7 @@ import json
 import pandas as pd
 
 from ai.models import DATASET_VARIANTS, TASKS
-from ai.training import prepare_datasets, train_models
+from ai.training import cv_leaderboard, evaluate_cv, prepare_datasets, train_models
 
 
 def build_synthetic_raw_df() -> pd.DataFrame:
@@ -56,13 +56,22 @@ def test_train_models_creates_four_joblibs_per_bundle(tmp_path):
     assert (datasets_by_variant["uit_vsfc"]["is_codeswitch_aug"] == 0).all()
     assert int(datasets_by_variant["augmented"]["is_codeswitch_aug"].sum()) == 4
 
-    models_to_train = ["tfidf_linear_svc", "tfidf_logreg", "ensemble_soft"]
+    models_to_train = [
+        "tfidf_linear_svc",
+        "tfidf_logreg",
+        "tfidf_naive_bayes",
+        "tfidf_random_forest",
+        "bow_logreg",
+        "lsa_logreg",
+        "ensemble_soft",
+    ]
     metadata = train_models(
         models_to_train,
         datasets_by_variant=datasets_by_variant,
         artifacts_dir=tmp_path,
         n_jobs=2,
         min_df=1,
+        lsa_components=4,
     )
 
     assert set(metadata) == set(models_to_train)
@@ -75,8 +84,35 @@ def test_train_models_creates_four_joblibs_per_bundle(tmp_path):
         assert len(meta["artifacts"]) == 4
 
         for variant in DATASET_VARIANTS:
-            for task in TASKS:
+            for task, task_spec in TASKS.items():
                 artifact_path = bundle_dir / f"{variant}_{task}.joblib"
                 assert artifact_path.is_file()
-                assert "macro_f1" in meta["metrics"][variant][task]
-                assert "accuracy" in meta["metrics"][variant][task]
+                metrics = meta["metrics"][variant][task]
+                assert "macro_f1" in metrics
+                assert "accuracy" in metrics
+                for cls in task_spec["classes"]:
+                    assert f"f1_{cls}" in metrics
+
+
+def test_evaluate_cv_and_leaderboard():
+    raw_df = build_synthetic_raw_df()
+    datasets_by_variant = prepare_datasets(raw_df, fixed_aug_n=4, seed=42)
+
+    cv_df = evaluate_cv(
+        ["tfidf_logreg", "lsa_logreg"],
+        datasets_by_variant=datasets_by_variant,
+        n_splits=3,
+        n_jobs=2,
+        min_df=1,
+        lsa_components=4,
+    )
+
+    assert len(cv_df) == 2 * 2 * 2 * 3
+    assert {"model", "variant", "task", "fold", "macro_f1", "accuracy"}.issubset(cv_df.columns)
+
+    for task, task_spec in TASKS.items():
+        board = cv_leaderboard(cv_df, task=task, variant="augmented")
+        assert list(board.index.sort_values()) == ["lsa_logreg", "tfidf_logreg"]
+        assert "macro_f1_std" in board.columns
+        for cls in task_spec["classes"]:
+            assert f"f1_{cls}" in board.columns

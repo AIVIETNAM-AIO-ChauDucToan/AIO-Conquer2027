@@ -2,6 +2,7 @@ import asyncio
 import gc
 import importlib
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -15,6 +16,8 @@ from ai.models import DATASET_VARIANTS, TASKS
 from ai.preprocessing import preprocess_text
 from ai.schemas import DatasetVariant, KeywordWeight, ModelInfo, PredictionResult
 from ai.training import DEFAULT_ARTIFACTS_DIR
+
+MODEL_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
 class ModelNotFoundError(KeyError):
@@ -92,9 +95,11 @@ def _extract_class_coef(clf: object, predicted_class: str) -> np.ndarray | None:
 
 def _unwrap_pipeline(model: object, predicted_class: str) -> tuple[object | None, np.ndarray | None]:
     if isinstance(model, Pipeline):
-        vec = model.steps[0][1]
+        features = model.steps[0][1]
+        if isinstance(features, Pipeline):
+            return features.steps[0][1], None
         clf = model.steps[-1][1]
-        return vec, _extract_class_coef(clf, predicted_class)
+        return features, _extract_class_coef(clf, predicted_class)
     if isinstance(model, VotingClassifier):
         for est in getattr(model, "estimators_", []):
             vec, coef = _unwrap_pipeline(est, predicted_class)
@@ -177,7 +182,14 @@ class ModelManager:
         return lock
 
     def _read_bundle_meta(self, model_name: str) -> tuple[Path, dict]:
-        bundle_dir = self.artifacts_dir / model_name
+        if not MODEL_NAME_PATTERN.fullmatch(model_name):
+            raise ModelNotFoundError(f"Invalid model name {model_name!r}")
+
+        base_dir = self.artifacts_dir.resolve()
+        bundle_dir = (base_dir / model_name).resolve()
+        if bundle_dir.parent != base_dir:
+            raise ModelNotFoundError(f"Invalid model path for {model_name!r}")
+
         meta_path = bundle_dir / "meta.json"
         if not meta_path.is_file():
             raise ModelNotFoundError(f"Model {model_name!r} not found in {self.artifacts_dir}")
@@ -238,8 +250,16 @@ class ModelManager:
         async with self._get_lock(model_name):
             removed = self._loaded.pop(model_name, None)
             if removed is not None:
+                was_cuda = removed.device == "cuda"
                 del removed
                 gc.collect()
+                if was_cuda:
+                    try:
+                        torch = importlib.import_module("torch")
+                        if getattr(torch, "cuda", None) and torch.cuda.is_available():
+                            torch.cuda.empty_cache()
+                    except ImportError:
+                        pass
             return self._to_model_info(model_name, meta)
 
     def _predict_sync(

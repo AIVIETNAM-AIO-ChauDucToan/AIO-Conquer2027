@@ -2,11 +2,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from sklearn.calibration import CalibratedClassifierCV
+from sklearn.decomposition import TruncatedSVD
 from sklearn.ensemble import RandomForestClassifier, VotingClassifier
 from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.naive_bayes import MultinomialNB
 from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import Normalizer, StandardScaler
 from sklearn.svm import LinearSVC
 
 SEED = 42
@@ -40,6 +42,17 @@ def make_tfidf(min_df: int = 2) -> TfidfVectorizer:
         ngram_range=(1, 2),
         min_df=min_df,
         sublinear_tf=True,
+    )
+
+
+def make_lsa(n_components: int = 100, min_df: int = 2) -> Pipeline:
+    return Pipeline(
+        [
+            ("tfidf", make_tfidf(min_df=min_df)),
+            ("svd", TruncatedSVD(n_components=n_components, random_state=SEED)),
+            ("norm", Normalizer()),
+            ("scale", StandardScaler()),
+        ]
     )
 
 
@@ -114,6 +127,24 @@ def _make_tfidf_random_forest() -> Pipeline:
     )
 
 
+def _make_lsa_logreg() -> Pipeline:
+    return Pipeline(
+        [
+            ("features", make_lsa()),
+            ("clf", LogisticRegression(C=1.0, max_iter=3000, class_weight="balanced", random_state=SEED)),
+        ]
+    )
+
+
+def _make_lsa_linear_svc() -> Pipeline:
+    return Pipeline(
+        [
+            ("features", make_lsa()),
+            ("clf", CalibratedClassifierCV(LinearSVC(C=0.5, class_weight="balanced", random_state=SEED), cv=3)),
+        ]
+    )
+
+
 def _make_ensemble_soft() -> VotingClassifier:
     return VotingClassifier(
         estimators=[
@@ -168,6 +199,16 @@ MODEL_REGISTRY: dict[str, ModelSpec] = {
         name="tfidf_random_forest",
         make=_make_tfidf_random_forest,
         description="TF-IDF (1-2 gram) + Random Forest (100 trees)",
+    ),
+    "lsa_logreg": ModelSpec(
+        name="lsa_logreg",
+        make=_make_lsa_logreg,
+        description="TF-IDF + TruncatedSVD (LSA 100d) + Logistic Regression",
+    ),
+    "lsa_linear_svc": ModelSpec(
+        name="lsa_linear_svc",
+        make=_make_lsa_linear_svc,
+        description="TF-IDF + TruncatedSVD (LSA 100d) + Calibrated LinearSVC",
     ),
     "ensemble_soft": ModelSpec(
         name="ensemble_soft",

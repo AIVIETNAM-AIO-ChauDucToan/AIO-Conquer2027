@@ -47,12 +47,20 @@ def _make_raw_df() -> pd.DataFrame:
 def test_api_lifecycle_and_predict(tmp_path):
     raw_df = _make_raw_df()
     datasets_by_variant = prepare_datasets(raw_df, fixed_aug_n=4, seed=42)
+    models = [
+        "tfidf_linear_svc",
+        "tfidf_naive_bayes",
+        "tfidf_random_forest",
+        "lsa_logreg",
+        "ensemble_soft",
+    ]
     train_models(
-        ["tfidf_linear_svc", "tfidf_logreg"],
+        models,
         datasets_by_variant=datasets_by_variant,
         artifacts_dir=tmp_path,
         n_jobs=2,
         min_df=1,
+        lsa_components=4,
     )
 
     client = TestClient(create_app(artifacts_dir=tmp_path))
@@ -62,17 +70,28 @@ def test_api_lifecycle_and_predict(tmp_path):
     assert health_resp.status_code == 200
     assert health_resp.json() == {"status": "ok"}
 
-    # List models -> both start in sleep state
+    # List models -> all start in sleep state
     list_resp = client.get("/v1/models")
     assert list_resp.status_code == 200
     listed = {item["model_name"]: item for item in list_resp.json()}
-    assert set(listed) == {"tfidf_linear_svc", "tfidf_logreg"}
+    assert set(listed) == set(models)
     assert listed["tfidf_linear_svc"]["status"] == "sleep"
     assert listed["tfidf_linear_svc"]["device"] is None
 
-    # Get single model -> sleep, unknown -> 404
+    # Get single model -> sleep, unknown or invalid -> 404
     assert client.get("/v1/models/tfidf_linear_svc").json()["status"] == "sleep"
     assert client.get("/v1/models/nonexistent").status_code == 404
+    assert client.get("/v1/models/..").status_code == 404
+
+    # Path traversal protection on prewarm / delete
+    for bad_name in ("../etc", "foo/bar", ".."):
+        assert client.post("/v1/prewarm", json={"model_name": bad_name}).status_code == 404
+    assert client.delete("/v1/models/nonexistent").status_code == 404
+
+    # Idempotent delete while already sleeping
+    sleep_del = client.delete("/v1/models/tfidf_linear_svc")
+    assert sleep_del.status_code == 200
+    assert sleep_del.json()["status"] == "sleep"
 
     # Predict while sleep -> 409 Conflict
     sleep_pred = client.post(
@@ -87,13 +106,14 @@ def test_api_lifecycle_and_predict(tmp_path):
     )
     assert sleep_batch.status_code == 409
 
-    # Prewarm -> 200 and status becomes pre-warm
+    # Prewarm -> 200 and idempotent on second call
     assert client.post("/v1/prewarm", json={"model_name": "nonexistent"}).status_code == 404
-    prewarm_resp = client.post("/v1/prewarm", json={"model_name": "tfidf_linear_svc"})
-    assert prewarm_resp.status_code == 200
-    prewarm_data = prewarm_resp.json()
-    assert prewarm_data["status"] == "pre-warm"
-    assert prewarm_data["device"] in {"cpu", "cuda"}
+    for _ in range(2):
+        prewarm_resp = client.post("/v1/prewarm", json={"model_name": "tfidf_linear_svc"})
+        assert prewarm_resp.status_code == 200
+        prewarm_data = prewarm_resp.json()
+        assert prewarm_data["status"] == "pre-warm"
+        assert prewarm_data["device"] in {"cpu", "cuda"}
 
     assert client.get("/v1/models/tfidf_linear_svc").json()["status"] == "pre-warm"
 
@@ -118,6 +138,30 @@ def test_api_lifecycle_and_predict(tmp_path):
         assert -1.0 <= payload["sentiment_score"] <= 1.0
         assert len(payload["keywords"]) <= 3
 
+    # Edge-case inputs: emoji/punctuation-only -> 200 with empty keywords; blank/invalid -> 422
+    for empty_tok_text in ("😀😀😀", "..."):
+        edge_resp = client.post(
+            "/v1/predict",
+            json={"model_name": "tfidf_linear_svc", "text": empty_tok_text},
+        )
+        assert edge_resp.status_code == 200
+        assert edge_resp.json()["keywords"] == []
+
+    assert (
+        client.post(
+            "/v1/predict",
+            json={"model_name": "tfidf_linear_svc", "text": "   "},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/v1/predict",
+            json={"model_name": "tfidf_linear_svc", "text": "Thầy dạy hay", "variant": "invalid"},
+        ).status_code
+        == 422
+    )
+
     # Batch predict
     batch_resp = client.post(
         "/v1/predict/batch",
@@ -128,6 +172,23 @@ def test_api_lifecycle_and_predict(tmp_path):
     )
     assert batch_resp.status_code == 200
     assert len(batch_resp.json()) == 2
+
+    # Prediction & keyword extraction across all other model families
+    for model_name in ("tfidf_naive_bayes", "tfidf_random_forest", "lsa_logreg", "ensemble_soft"):
+        assert client.post("/v1/prewarm", json={"model_name": model_name}).status_code == 200
+        resp = client.post(
+            "/v1/predict",
+            json={
+                "model_name": model_name,
+                "text": "Phòng thực hành máy tính rất hiện đại",
+                "top_k_keywords": 3,
+            },
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["sentiment"] in {"negative", "neutral", "positive"}
+        assert data["topic"] in {"lecturer", "curriculum", "facility", "others"}
+        assert -1.0 <= data["sentiment_score"] <= 1.0
 
     # Delete removes from pre-warm cache (back to sleep), keeps .joblib files on disk
     del_resp = client.delete("/v1/models/tfidf_linear_svc")

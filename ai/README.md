@@ -8,8 +8,8 @@
   - The longest 0.1% of train sentences are cut only when there are at least 1,000 of them.
   - `pilot_unverified` rows never remove real rows. Pilot rows that repeat a real row are dropped.
 - `src/ai/augmentation.py` performs in-place Vietnamese–English code-switching augmentation on training rows and prevents leakage into evaluation splits.
-- `src/ai/models.py` registers `scikit-learn` pipelines (`tfidf_linear_svc`, `bow_linear_svc`, `tfidf_logreg`, `bow_logreg`, `tfidf_naive_bayes`, `bow_naive_bayes`, `tfidf_random_forest`, `ensemble_soft`).
-- `src/ai/training.py` trains 4 `.joblib` artifacts per model bundle (`uit_vsfc` and `augmented` x `sentiment` and `topic`) in parallel via `joblib.Parallel`.
+- `src/ai/models.py` registers `scikit-learn` pipelines (`tfidf_linear_svc`, `bow_linear_svc`, `tfidf_logreg`, `bow_logreg`, `tfidf_naive_bayes`, `bow_naive_bayes`, `tfidf_random_forest`, `lsa_logreg`, `lsa_linear_svc`, `ensemble_soft`).
+- `src/ai/training.py` trains 4 `.joblib` artifacts per model bundle (`uit_vsfc` and `augmented` x `sentiment` and `topic`) in parallel via `joblib.Parallel`, with optional 5-fold `StratifiedGroupKFold` CV (`--run-cv`).
 - `src/ai/manager.py` manages `sleep` / `pre-warm` lifecycle, GPU detection with CPU + RAM fallback, and inference with per-review keyword extraction.
 - `src/ai/api.py` exposes FastAPI `/v1/` endpoints (`GET /v1/models`, `GET /v1/models/{model_name}`, `POST /v1/prewarm`, `DELETE /v1/models/{model_name}`, `POST /v1/predict`, `POST /v1/predict/batch`).
 
@@ -17,9 +17,9 @@
 
 Run `just setup` from the repository root, or `uv sync` inside `ai/`.
 
-Train model bundles:
+Train model bundles (optionally with 5-fold CV):
 ```sh
-uv run python -m ai.training --models tfidf_linear_svc tfidf_logreg
+uv run python -m ai.training --models tfidf_linear_svc tfidf_logreg --run-cv
 ```
 
 Run the AI service:
