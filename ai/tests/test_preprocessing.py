@@ -208,7 +208,7 @@ def test_pilot_keeps_new_sentences_once():
 
 @pytest.mark.parametrize(
     "word",
-    "this campus analysis always does news series status focus lens physics windows virus thanks".split(),
+    ["this", "campus", "analysis", "always", "does", "news", "series", "status", "focus", "lens", "physics", "windows", "virus", "thanks"],
 )
 def test_singular_leaves_unlisted_words_alone(word):
     assert to_singular(word) == word

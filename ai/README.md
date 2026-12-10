@@ -1,16 +1,28 @@
 # Structure
 
-- `src/ai/` is the package for model code written from scratch. Training and inference are not implemented yet.
+- `src/ai/data.py` downloads `uitnlp/vietnamese_students_feedback` and caches it as parquet (`data/raw/uit_vsfc_raw.parquet`), loading via `pd.read_parquet`.
 - `src/ai/preprocessing/` cleans, tokenizes and filters student feedback. Use `preprocess_dataset` for training data and `preprocess_text` for a new sentence.
   - Each row needs `split` (`train`, `validation`, `test` or `pilot_unverified`), `text_raw`, `sentiment` (0-2) and `topic` (0-3). `id` is optional and must be unique. Bad input raises `ValueError`.
   - Sentences with no words left are dropped from `train` and raise `ValueError` in any other split.
   - Train sentences that look identical after tokenizing but have different labels are all dropped.
   - The longest 0.1% of train sentences are cut only when there are at least 1,000 of them.
   - `pilot_unverified` rows never remove real rows. Pilot rows that repeat a real row are dropped.
-- `pyproject.toml` lists the runtime dependencies: NumPy, and Underthesea for Vietnamese word segmentation.
+- `src/ai/augmentation.py` performs in-place Vietnamese–English code-switching augmentation on training rows and prevents leakage into evaluation splits.
+- `src/ai/models.py` registers `scikit-learn` pipelines (`tfidf_linear_svc`, `bow_linear_svc`, `tfidf_logreg`, `bow_logreg`, `tfidf_naive_bayes`, `bow_naive_bayes`, `tfidf_random_forest`, `ensemble_soft`).
+- `src/ai/training.py` trains 4 `.joblib` artifacts per model bundle (`uit_vsfc` and `augmented` x `sentiment` and `topic`) in parallel via `joblib.Parallel`.
+- `src/ai/manager.py` manages `sleep` / `pre-warm` lifecycle, GPU detection with CPU + RAM fallback, and inference with per-review keyword extraction.
+- `src/ai/api.py` exposes FastAPI `/v1/` endpoints (`GET /v1/models`, `GET /v1/models/{model_name}`, `POST /v1/prewarm`, `DELETE /v1/models/{model_name}`, `POST /v1/predict`, `POST /v1/predict/batch`).
 
-The [backend](../backend/README.md) installs this package from the same checkout. It does not run as a separate service.
+# Setup & Usage
 
-# Setup
+Run `just setup` from the repository root, or `uv sync` inside `ai/`.
 
-Run `just setup` from the repository root. This creates the standalone AI environment and installs the local AI package into the backend environment.
+Train model bundles:
+```sh
+uv run python -m ai.training --models tfidf_linear_svc tfidf_logreg
+```
+
+Run the AI service:
+```sh
+uv run uvicorn ai.api:app --host 127.0.0.1 --port 8001
+```
