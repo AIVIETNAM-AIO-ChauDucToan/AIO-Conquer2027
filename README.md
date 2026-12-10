@@ -12,15 +12,40 @@ AIO-Conquer2027 is a demo project for a model built from scratch with NumPy. The
 
 # Setup
 
-Install [uv](https://docs.astral.sh/uv/). The Python projects target Python 3.14 and each has its own `uv.lock`. From the repository root:
+Install [just](https://just.systems/man/en/packages.html) once. On macOS with Homebrew, run `brew install just`. On Linux, use the install instructions for your distribution. On Windows, use [Ubuntu in WSL](https://learn.microsoft.com/windows/wsl/install) and install the Linux version of `just` inside Ubuntu. Run the commands below in that same terminal.
 
-```sh
-uv sync --directory ai
-uv sync --directory backend
-uv sync --directory app
-```
+Start Docker and put the approved `train.csv`, `validation.csv`, and `test.csv`
+in `dataset/raw_split`. The CSVs are supplied separately from the repository.
+For another location, set `DEMO_DATASET_DIR` to the absolute path in your
+shell or your local `.env`.
 
-To start the API, run `uv run --directory backend fastapi dev` and open [the API docs](http://127.0.0.1:8000/docs). Only the health endpoint is implemented; PostgreSQL is not required to start the API yet.
+Run `just run` from the project folder. The command starts PostgreSQL, applies
+migrations, loads the historical feedback, and starts FastAPI and Streamlit.
+It installs the required dependencies on first use. Open
+<http://127.0.0.1:4173/> for the dashboard or <http://127.0.0.1:8000/docs>
+for the API docs. Keep the terminal open and press Ctrl+C to stop the app processes.
+
+The first run needs OpenSSL and an internet connection. If `.env` is absent,
+`just run` creates it with private database and demo member passwords. Sign in as
+`admin@example.com` with `admin1234`, or `user@example.com` with `user1234`.
+Share [`.env.example`](.env.example)
+for configuration. See the [database setup guide](db/README.md#setup) for manual
+configuration.
+
+| Command | When to use it |
+| --- | --- |
+| `just` | List available commands |
+| `just setup` | Set up a new checkout or install dependency changes after pulling |
+| `just run` | Start PostgreSQL, run migrations, seed historical feedback, and launch FastAPI and Streamlit |
+| `just ui` | Start the Streamlit dashboard only |
+| `just api` | Start FastAPI only |
+| `just db` / `just db-down` | Start or stop local PostgreSQL via Docker Compose |
+| `just migrate` / `just migrate-status` | Apply pending Alembic migrations or check the current revision |
+| `just seed` | Start PostgreSQL, apply migrations, and [load historical feedback](backend/README.md#demo-feedback-seed) |
+| `just test` / `just lint` / `just format` | Run backend tests, lint checks, or formatting |
+| `just test-ui` | Run the Streamlit test suite, or use `just test-ui -p 'test_login.py'` for login tests only |
+
+Recipes load the root `.env` automatically; existing shell variables take precedence. Setup uses the uv version in `.uv-version` (downloading uv into `.tools/uv/` if needed), and each module pins Python in `.python-version` and its dependencies in `uv.lock`. See the [migration instructions](backend/README.md#database-migrations) before rolling back with `just migrate-down`.
 
 # Rules
 

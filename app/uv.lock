@@ -42,13 +42,15 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },
+    { name = "starlette" },
     { name = "streamlit" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "httpx" },
-    { name = "streamlit" },
+    { name = "starlette" },
+    { name = "streamlit", specifier = ">=1.67" },
 ]
 
 [[package]]

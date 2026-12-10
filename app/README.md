@@ -1,16 +1,21 @@
-# Structure
+# Streamlit demo
 
-- `src/app/` is the Python package for the Streamlit demo. It currently contains only a placeholder.
-- `pyproject.toml` declares Streamlit for the UI and HTTPX for requests to the [FastAPI backend](../backend/README.md).
+The dashboard, CSV imports and learner feedback use FastAPI. The Streamlit server holds the API tokens and uses an opaque HttpOnly cookie to restore the browser session. Use one Streamlit process for the demo. Restarting it requires users to sign in again. The "Ghi nhớ đăng nhập" checkbox controls whether the cookie persists after the browser closes.
 
-The demo will call the API. It will not run the model or connect to PostgreSQL directly.
+## Run
 
-# Setup
-
-With [uv](https://docs.astral.sh/uv/) installed, run from `app/`:
+From the repository root, complete the [team setup](../README.md#setup) and run:
 
 ```sh
-uv sync
+just run
 ```
 
-There is no Streamlit page to launch yet.
+Then open <http://127.0.0.1:4173/>. To run just the UI against an already running API:
+
+```sh
+API_BASE_URL=http://127.0.0.1:8000 just ui
+```
+
+Both recipes use the app's Streamlit launcher, which serves the dashboard and cookie exchange from the same origin. For another port, use `uv run --locked --directory app app --server.address 127.0.0.1 --server.port 4174`.
+
+Run the UI suite with `just test-ui`.

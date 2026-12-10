@@ -1,0 +1,76 @@
+.stApp:has(.st-key-login_screen) {background: white}
+.stApp:has(.st-key-login_screen) header {display: none}
+.stMainBlockContainer:has(.st-key-login_screen) {max-width: none; padding: 0}
+.st-key-login_screen {
+    display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr);
+    min-height: 100dvh; align-items: stretch; gap: 0; color: #111827; font-family: Inter, Arial, sans-serif;
+}
+.st-key-login_art {
+    position: relative; overflow: hidden; height: 100%; padding: 100px 8vw 50px;
+    align-items: center; justify-content: center;
+    background: linear-gradient(150deg, #edf9f2, #f7fbf8 58%, #e8f5ee);
+}
+.st-key-login_art::before, .st-key-login_art::after {
+    content: ""; position: absolute; border: 1px solid #139b4a1c; border-radius: 50%; pointer-events: none;
+}
+.st-key-login_art::before {width: 520px; height: 520px; left: -290px; bottom: -250px}
+.st-key-login_art::after {width: 330px; height: 330px; right: -180px; top: 120px}
+.st-key-login_story {z-index: 1; max-width: 100%}
+.st-key-login_screen :is(.art-badge, .privacy-row, .login-contact, .login-privacy) {
+    display: flex; align-items: center; gap: 7px;
+}
+.st-key-login_screen i[aria-hidden] {
+    font: normal 16px/1 "Material Symbols Rounded", "Material Symbols Outlined"; font-feature-settings: "liga";
+}
+.st-key-login_art .art-badge {
+    width: fit-content; margin-top: 100px; padding: 7px 11px; border: 1px solid #cfe9da;
+    border-radius: 999px; background: #ffffffb8; color: #0b7d3a; font-size: 10px; font-weight: 600;
+}
+.st-key-login_art h2 {
+    font: 400 clamp(36px, 4vw, 56px)/1.08 Inter, Arial, sans-serif; letter-spacing: -.025em;
+    margin: 20px 0 18px; padding: 0; color: #111827;
+}
+.st-key-login_art .art-description {max-width: 450px; color: #475467; font-size: 15px; line-height: 1.75; margin: 0}
+.st-key-login_art .quote-card {
+    margin: 44px 0 0; padding: 23px; border: 1px solid #dcece3; border-radius: 18px;
+    background: #ffffffe0; box-shadow: 0 8px 26px #1018280f; color: #111827;
+}
+.quote-card .quote-icon {display: block; color: #139b4a; font: 34px/20px Georgia, serif}
+.quote-card p {font-size: 15px; line-height: 1.7; margin: 9px 0 18px}
+.quote-card mark {background: #fff0f0; color: #a33232; padding: 2px 4px; border-radius: 4px}
+.quote-analysis {display: flex; gap: 8px}
+.quote-analysis span {padding: 4px 7px; border-radius: 999px; font: 600 9px/1.25 system-ui; color: #b33c3c; background: #fff0f0}
+.quote-analysis span + span {color: #7a5bd0; background: #f2effc}
+.st-key-login_art .privacy-row {margin: 24px 0 0; font-size: 11px; color: #475467}
+.privacy-row i {color: #139b4a}
+.st-key-login_panel {align-items: center; justify-content: center; padding: 100px 40px 50px; height: 100%}
+.st-key-login_card {max-width: 100%}
+.st-key-mobile_logo {display: none}
+.login-eyebrow {color: #0b7d3a; font-size: 9px; letter-spacing: .14em; font-weight: 700}
+.st-key-login_card .stHeading [data-testid="stMarkdownContainer"] {margin: 0}
+.st-key-login_card h1 {font-family: Inter, Arial, sans-serif; font-size: 30px; line-height: 1.25; font-weight: 500; letter-spacing: -.035em; padding: 0; margin: 8px 0 4px}
+.st-key-login_card .login-subtitle {font-size: 12px; line-height: 1.6; color: #475467; margin: 0 0 28px}
+.st-key-login_card .stForm {padding: 0}
+.st-key-login_card .stForm > div {gap: 18px}
+.st-key-login_card .stTextInput label p {font-size: 11px; font-weight: 600; color: #344054}
+.st-key-login_card .stTextInput [data-testid="stTextInputRootElement"] {min-height: 44px; border: 1px solid #d0d5dd; border-radius: 8px; background: white}
+.st-key-login_card .stTextInput [data-testid="stTextInputRootElement"]:focus-within {border-color: #139b4a; box-shadow: 0 0 0 3px #139b4a1a}
+.st-key-login_card input {font-size: 12px}
+.st-key-login_options {flex-wrap: nowrap; align-items: baseline; justify-content: space-between}
+.st-key-login_options .stElementContainer {width: auto}
+.st-key-login_options .stCheckbox p, .login-help {font-size: 10px; color: #475467}
+.login-help {text-align: right}
+.login-help summary {list-style: none; cursor: pointer; color: #0b7d3a; font-weight: 600}
+.login-help summary::-webkit-details-marker {display: none}
+.st-key-login_card .stFormSubmitButton button {min-height: 40px; border-radius: 8px; background: #139b4a; color: white; border: 0; box-shadow: 0 2px 6px #139b4a2e}
+.st-key-login_card .stFormSubmitButton button:hover {background: #0b7d3a}
+.st-key-login_card .stFormSubmitButton button p {font-size: 14px; font-weight: 600}
+.st-key-login_card .login-contact {margin: 24px 0 0; padding-top: 18px; border-top: 1px solid #eef0f3; justify-content: center; font-size: 10px; color: #475467}
+.st-key-login_panel .login-privacy {margin: 28px 0 0; justify-content: center; font-size: 9px; color: #667085}
+@media (max-width: 760px) {
+    .st-key-login_screen {display: block; background: #f7f8fa}
+    .st-key-login_art {display: none}
+    .st-key-login_panel {padding: 36px 20px; justify-content: flex-start}
+    .st-key-login_card {background: white; border: 1px solid #e4e7ec; border-radius: 18px; padding: 25px 20px; box-shadow: 0 8px 26px #1018280f}
+    .st-key-mobile_logo {display: flex; margin-bottom: 38px}
+}
