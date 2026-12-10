@@ -2,6 +2,11 @@
 set -eu
 repo_root="$(git rev-parse --show-toplevel)"
 [ -f "$repo_root/.pre-commit-config.yaml" ] || exit 0
+# Prefer the uv that setup.sh installs; the hook entries also call uv.
+if [ -x "$repo_root/.tools/uv/uv" ]; then
+    PATH="$repo_root/.tools/uv:$PATH"
+    export PATH
+fi
 exec uv run --project "$repo_root/backend" pre-commit hook-impl \
     --config="$repo_root/.pre-commit-config.yaml" --hook-type=pre-commit \
     --hook-dir "$(dirname "$0")" -- "$@"

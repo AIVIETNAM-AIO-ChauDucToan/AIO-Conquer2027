@@ -11,11 +11,11 @@ setup:
     @sh setup.sh
     @if [ -d .githooks ]; then git config --local core.hooksPath .githooks; fi
 
-# Prepare and start the local demo. Open http://127.0.0.1:4173 after startup.
+# Build and start the demo in Docker. Open http://127.0.0.1:4173 after startup.
 run: _local-env
-    @if ! command -v "{{uv}}" >/dev/null 2>&1; then sh setup.sh; fi
-    @just seed
-    @exec just _serve
+    @docker compose --profile seed build
+    @docker compose run --rm seed
+    @exec docker compose up --attach api --attach ui
 
 _local-env:
     #!/bin/sh
@@ -44,9 +44,6 @@ _local-env:
         test -f .env
     fi
 
-[parallel]
-_serve: api ui
-
 # Run the dashboard entry point on port 4173.
 ui:
     @exec "{{uv}}" run --locked --directory app app --server.address 127.0.0.1 --server.port 4173
@@ -59,7 +56,7 @@ api:
 db:
     @docker compose up -d --wait db
 
-# Stop local PostgreSQL.
+# Stop the Docker services.
 db-down:
     @docker compose down
 
