@@ -7,7 +7,10 @@ authors = [
     { name = "AIO-ChauDucToan", email = "ctoan501@gmail.com" }
 ]
 requires-python = ">=3.14"
-dependencies = ["numpy"]
+dependencies = [
+    "numpy",
+    "underthesea==9.5.0",
+]
 
 [project.scripts]
 ai = "ai:main"
@@ -15,3 +18,8 @@ ai = "ai:main"
 [build-system]
 requires = ["uv_build>=0.13.5,<0.14.0"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
