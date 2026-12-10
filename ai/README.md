@@ -7,6 +7,7 @@
   - Train sentences that look identical after tokenizing but have different labels are all dropped.
   - The longest 0.1% of train sentences are cut only when there are at least 1,000 of them.
   - `pilot_unverified` rows never remove real rows. Pilot rows that repeat a real row are dropped.
+  - The models are trained in [`notebooks/pipeline.ipynb`](../notebooks/README.md#preprocessing-shared-with-the-app), whose `feedback_text.py` is the source of this logic. `preprocess_text` must return exactly the notebook's tokens; `tests/test_parity.py` checks 300 sentences the notebook exported to `tests/data/preprocessing_parity.csv`. Change the notebook first, then copy the change here.
 - `pyproject.toml` lists the runtime dependencies: NumPy, and Underthesea for Vietnamese word segmentation.
 
 The [backend](../backend/README.md) installs this package from the same checkout. It does not run as a separate service.

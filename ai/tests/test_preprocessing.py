@@ -11,7 +11,7 @@ from ai.preprocessing import (
     remove_stopwords,
 )
 from ai.preprocessing.dataset import filter_train_rows
-from ai.preprocessing.tokenizing import learn_vietnamese_words, to_singular
+from ai.preprocessing.tokenizing import to_singular
 
 
 def row(split, text, sentiment=2, topic=0):
@@ -45,20 +45,14 @@ def test_singular():
     assert to_singular("class") == "class"
 
 
-def test_vietnamese_words_need_enough_examples():
-    words = learn_vietnamese_words(["dạy sinh"] * 3)
-    assert "dạy" in words
-    assert "sinh" not in words
-
-
 def test_preprocess_text_example_from_notebook():
     sentence = "Thầy dạy hayyy nhưng deadline assignments quá gấp, ko kịp làm!"
-    result = preprocess_text(sentence, set(), drop_stopwords=True)
+    result = preprocess_text(sentence, drop_stopwords=True)
     assert result == "thầy dạy hay nhưng deadline assignment quá gấp không kịp làm !"
 
 
 def test_preprocess_text_empty_input():
-    assert preprocess_text("   ", set(), drop_stopwords=True) == ""
+    assert preprocess_text("   ", drop_stopwords=True) == ""
 
 
 def test_filter_only_removes_train_rows():
@@ -88,7 +82,7 @@ def test_dataset_removes_overlap_after_tokenizing():
         row("train", "phòng học nóng"),
         row("test", "cô dạy hay dễ hiểu ."),
     ]
-    result, _ = preprocess_dataset(rows)
+    result = preprocess_dataset(rows)
     assert [r["split"] for r in result] == ["train", "test"]
     assert result[0]["text_processed"] == "phòng_học nóng"
 
@@ -146,7 +140,7 @@ def test_dataset_accepts_numpy_labels_generators_and_leaves_input_alone():
         "topic": np.int64(3),
     }
     before = dict(original)
-    result, _ = preprocess_dataset(r for r in [original])
+    result = preprocess_dataset(r for r in [original])
     assert len(result) == 1
     assert original == before
 
@@ -154,13 +148,13 @@ def test_dataset_accepts_numpy_labels_generators_and_leaves_input_alone():
 @pytest.mark.parametrize("text", [None, float("nan"), 5])
 def test_preprocess_text_rejects_non_text(text):
     with pytest.raises(TypeError):
-        preprocess_text(text, set())
+        preprocess_text(text)
 
 
 @pytest.mark.parametrize("text", ["...", "😀😀", ":)))", "___"])
 def test_dataset_drops_empty_train_rows(text, caplog):
     with caplog.at_level(logging.WARNING):
-        result, _ = preprocess_dataset([data("train", text), data("train", "thầy dạy hay")])
+        result = preprocess_dataset([data("train", text), data("train", "thầy dạy hay")])
     assert [r["text_raw"] for r in result] == ["thầy dạy hay"]
     assert "dropped 1 train row" in caplog.text
 
@@ -182,7 +176,7 @@ def test_dataset_rejects_empty_evaluation_rows(split):
     ],
 )
 def test_pilot_never_removes_real_train_rows(train_text, pilot_text):
-    result, _ = preprocess_dataset(
+    result = preprocess_dataset(
         [data("train", train_text), data("pilot_unverified", pilot_text)]
     )
     assert [r["split"] for r in result] == ["train"]
@@ -190,7 +184,7 @@ def test_pilot_never_removes_real_train_rows(train_text, pilot_text):
 
 @pytest.mark.parametrize("split", ["validation", "test"])
 def test_pilot_repeating_evaluation_row_is_dropped(split):
-    result, _ = preprocess_dataset(
+    result = preprocess_dataset(
         [data(split, "thầy dạy hay"), data("pilot_unverified", "thầy dạy hay")]
     )
     assert [r["split"] for r in result] == [split]
@@ -202,7 +196,7 @@ def test_pilot_keeps_new_sentences_once():
         data("pilot_unverified", "cô góp ý chi tiết"),
         data("pilot_unverified", "Cô góp ý chi tiết"),
     ]
-    result, _ = preprocess_dataset(rows)
+    result = preprocess_dataset(rows)
     assert [r["split"] for r in result] == ["train", "pilot_unverified"]
 
 
@@ -224,7 +218,7 @@ def test_singular_known_plurals(plural, singular):
 
 
 def test_english_stopword_this_is_removed():
-    result = preprocess_text("this class is good", set(), drop_stopwords=True)
+    result = preprocess_text("this class is good", drop_stopwords=True)
     assert result == "class good"
 
 
@@ -242,7 +236,7 @@ def test_conflicting_labels_after_tokenizing_are_all_dropped(change):
         data("train", "thầy dạy hay ; dễ hiểu"),
         data("train", "phòng nóng"),
     ]
-    result, _ = preprocess_dataset(rows)
+    result = preprocess_dataset(rows)
     assert [r["text_raw"] for r in result] == ["phòng nóng"]
 
 
@@ -252,20 +246,20 @@ def test_conflicting_labels_after_removing_stopwords_are_dropped():
         data("train", "thầy dạy hay ạ", sentiment=0),
         data("train", "phòng nóng"),
     ]
-    result, _ = preprocess_dataset(rows)
+    result = preprocess_dataset(rows)
     assert [r["text_raw"] for r in result] == ["phòng nóng"]
 
 
 def test_same_labels_after_tokenizing_are_kept():
     rows = [data("train", "thầy dạy hay , vui"), data("train", "thầy dạy hay . vui")]
-    result, _ = preprocess_dataset(rows)
+    result = preprocess_dataset(rows)
     assert len(result) == 2
 
 
 @pytest.mark.parametrize("split", ["validation", "test"])
 def test_conflicting_labels_in_evaluation_rows_are_kept(split):
     rows = [data(split, "thầy dạy hay , vui"), data(split, "thầy dạy hay . vui", sentiment=0)]
-    result, _ = preprocess_dataset(rows)
+    result = preprocess_dataset(rows)
     assert len(result) == 2
 
 
@@ -273,21 +267,20 @@ def test_conflicting_labels_in_evaluation_rows_are_kept(split):
 def test_frequent_plurals_are_still_singular(count):
     sentence = "classes assignments slides courses"
     expected = "class assignment slide course"
-    vi_words = learn_vietnamese_words([sentence] * count)
-    assert preprocess_text(sentence, vi_words) == expected
+    assert preprocess_text(sentence) == expected
 
     rows = [data("train", f"{sentence} {number}") for number in range(count)]
-    result, _ = preprocess_dataset(rows)
+    result = preprocess_dataset(rows)
     assert [r["text_processed"] for r in result] == [f"{expected} {n}" for n in range(count)]
 
 
-def test_preprocess_text_works_without_vi_words():
+def test_preprocess_text_drops_english_stopwords_and_plurals():
     assert preprocess_text("the classes", drop_stopwords=True) == "class"
 
 
 @pytest.mark.parametrize("texts", [["nóng", "thầy dạy hay"], ["a b", "c d e"]])
 def test_small_datasets_are_not_cut_by_length(texts):
-    result, _ = preprocess_dataset([data("train", text) for text in texts])
+    result = preprocess_dataset([data("train", text) for text in texts])
     assert [r["text_raw"] for r in result] == texts
 
 
@@ -303,5 +296,5 @@ def test_empty_rows_do_not_count_toward_length_cut():
     rows = [data("train", f"câu {number}") for number in range(998)]
     rows.append(data("train", "một câu dài hơn hẳn"))
     rows.append(data("train", "..."))
-    result, _ = preprocess_dataset(rows)
+    result = preprocess_dataset(rows)
     assert len(result) == 999

@@ -1,11 +1,7 @@
 import re
-from collections import Counter
 
 import underthesea
 
-VIETNAMESE_ACCENTS = re.compile(
-    r"[àáảãạăắằẳẵặâấầẩẫậđèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵ]"
-)
 # words and !? only, other punctuation is dropped
 TOKEN_PATTERN = re.compile(r"[^\W_]+(?:[_'-][^\W_]+)*|[!?]+")
 
@@ -64,15 +60,6 @@ ENGLISH_PLURALS = {
 }
 
 
-def learn_vietnamese_words(sentences):
-    # words seen often enough in cleaned training sentences
-    counts = Counter(w for s in sentences for w in TOKEN_PATTERN.findall(s))
-    with_accents = {w for w, n in counts.items() if n >= 3 and VIETNAMESE_ACCENTS.search(w)}
-    # words like "cho" or "sinh" have no accents, so they need to show up more often
-    without_accents = {w for w, n in counts.items() if n >= 10 and w.isascii() and w.isalpha()}
-    return with_accents | without_accents
-
-
 def to_singular(word):
     # unknown words stay as they are, cutting every final "s" broke "this" and "campus"
     return ENGLISH_PLURALS.get(word, word)
@@ -106,8 +93,7 @@ def join_domain_phrases(tokens):
     return result
 
 
-def tokenize(sentence, vi_words=None):
-    # vi_words is not used anymore: only listed plurals change, so no language guess is needed
+def tokenize(sentence):
     segmented = underthesea.word_tokenize(sentence, format="text")
     tokens = split_wrong_english_joins(TOKEN_PATTERN.findall(segmented))
     tokens = [to_singular(w) for w in tokens]
