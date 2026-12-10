@@ -13,18 +13,4 @@ The [backend](../backend/README.md) installs this package from the same checkout
 
 # Setup
 
-With [uv](https://docs.astral.sh/uv/) installed, run from `ai/`:
-
-```sh
-uv sync
-```
-
-This creates a standalone environment for model development. `uv sync` in `backend/` also installs this package into the backend environment.
-
-# Tests
-
-From `ai/`:
-
-```sh
-uv run pytest
-```
+Run `just setup` from the repository root. This creates the standalone AI environment and installs the local AI package into the backend environment.

@@ -221,3 +221,16 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# macOS Finder metadata
+.DS_Store
+
+# Local skill links into app/.venv
+/.agents/skills/developing-with-streamlit
+/.claude/skills/developing-with-streamlit
+
+# Local UI design reference
+/Extract Image Design System/
+
+# Project-local setup tools
+/.tools/

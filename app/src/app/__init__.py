@@ -1,2 +1,10 @@
+from pathlib import Path
+import sys
+
+
 def main() -> None:
-    print("Hello from app!")
+    from streamlit.web.cli import main as streamlit_main
+
+    entrypoint = Path(__file__).with_name("serve.py")
+    sys.argv = ["streamlit", "run", str(entrypoint), *sys.argv[1:]]
+    streamlit_main()

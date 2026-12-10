@@ -1,0 +1,1 @@
+CREATE DATABASE aio_test;
