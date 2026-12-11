@@ -27,3 +27,41 @@ Run the AI service:
 ```sh
 uv run uvicorn ai.api:app --host 127.0.0.1 --port 8001
 ```
+
+# Docker & Full Pipeline
+
+From the repository root, start the full pipeline (`db` → `migrate` + `ai` → `api` → `ui`):
+```sh
+docker compose up --build
+```
+- `ui`: `http://127.0.0.1:4173`
+- `api`: `http://127.0.0.1:8000`
+- `ai`: `http://127.0.0.1:8001`
+- `db`: `127.0.0.1:5433`
+
+Or start only the AI service:
+```sh
+docker compose up --build ai
+```
+
+## Train `.joblib` / `.pt` artifacts inside the `ai` container
+
+Open a shell inside the running `ai` container and run the training CLI:
+```sh
+docker compose exec -it ai sh
+# Inside the container:
+python -m ai.training --models tfidf_linear_svc tfidf_logreg
+```
+
+Useful options:
+- Run 5-fold cross-validation before final training: `python -m ai.training --models tfidf_linear_svc tfidf_logreg --run-cv`
+- Train PyTorch `textcnn` (`.pt` files): `python -m ai.training --models textcnn`
+- Train all registered models: `python -m ai.training`
+
+Trained bundles are persisted in the `ai_artifacts` Docker volume (`/app/ai/artifacts`), and `notebooks/data` (`aug_verifier_raw.jsonl`, `pilot_50.csv`) is mounted read-only at `/app/notebooks/data`. The running `ai` API discovers new bundles immediately without restarting the container:
+```sh
+curl http://127.0.0.1:8001/v1/models
+curl -X POST http://127.0.0.1:8001/v1/prewarm -H "Content-Type: application/json" -d '{"model_name":"tfidf_linear_svc"}'
+curl -X POST http://127.0.0.1:8001/v1/predict -H "Content-Type: application/json" -d '{"model_name":"tfidf_linear_svc","text":"Thầy dạy hay nhưng deadline gấp quá"}'
+curl -X DELETE http://127.0.0.1:8001/v1/models/tfidf_linear_svc
+```

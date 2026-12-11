@@ -7,6 +7,7 @@ x-backend: &backend
   environment:
     # Containers reach PostgreSQL on the Compose network, not the published host port.
     DATABASE_URL: "postgresql://aio:${POSTGRES_PASSWORD}@db:5432/aio"
+    AI_SERVICE_URL: http://ai:8001
 
 services:
   db:
@@ -43,6 +44,29 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  ai:
+    build:
+      context: .
+      dockerfile: ai/Dockerfile
+    image: aio-conquer2027-ai
+    environment:
+      AI_DATA_DIR: /app/ai/data
+      AI_ARTIFACTS_DIR: /app/ai/artifacts
+      AI_NOTEBOOKS_DATA_DIR: /app/notebooks/data
+    ports:
+      - "127.0.0.1:${AI_PORT:-8001}:8001"
+    volumes:
+      - ai_data:/app/ai/data
+      - ai_artifacts:/app/ai/artifacts
+      - ./notebooks/data:/app/notebooks/data:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health')"]
+      start_period: 30s
+      start_interval: 1s
+      interval: 5m
+      timeout: 3s
+      retries: 3
+
   api:
     <<: *backend
     ports:
@@ -58,6 +82,8 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+      ai:
+        condition: service_healthy
 
   ui:
     build:
@@ -74,3 +100,5 @@ services:
 
 volumes:
   pgdata:
+  ai_data:
+  ai_artifacts:
