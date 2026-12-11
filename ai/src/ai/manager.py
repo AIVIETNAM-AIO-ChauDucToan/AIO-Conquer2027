@@ -10,11 +10,12 @@ import joblib
 import numpy as np
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.ensemble import VotingClassifier
-from sklearn.pipeline import Pipeline
+from sklearn.pipeline import FeatureUnion, Pipeline
 
 from ai.models import DATASET_VARIANTS, TASKS
 from ai.preprocessing import preprocess_text
 from ai.schemas import DatasetVariant, KeywordWeight, ModelInfo, PredictionResult
+from ai.textcnn import TextCNNClassifier
 from ai.training import DEFAULT_ARTIFACTS_DIR
 
 MODEL_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
@@ -41,6 +42,8 @@ def detect_device() -> str:
         torch = importlib.import_module("torch")
         if getattr(torch, "cuda", None) and torch.cuda.is_available():
             return "cuda"
+        if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
+            return "mps"
     except ImportError:
         pass
 
@@ -96,9 +99,16 @@ def _extract_class_coef(clf: object, predicted_class: str) -> np.ndarray | None:
 def _unwrap_pipeline(model: object, predicted_class: str) -> tuple[object | None, np.ndarray | None]:
     if isinstance(model, Pipeline):
         features = model.steps[0][1]
+        clf = model.steps[-1][1]
         if isinstance(features, Pipeline):
             return features.steps[0][1], None
-        clf = model.steps[-1][1]
+        if isinstance(features, FeatureUnion):
+            for name, sub in features.transformer_list:
+                if name == "word" and hasattr(sub, "get_feature_names_out"):
+                    n_word = len(sub.get_feature_names_out())
+                    coef = _extract_class_coef(clf, predicted_class)
+                    return sub, coef[:n_word] if coef is not None else None
+            return None, None
         return features, _extract_class_coef(clf, predicted_class)
     if isinstance(model, VotingClassifier):
         for est in getattr(model, "estimators_", []):
@@ -117,6 +127,19 @@ def extract_review_keywords(
     """Extract top-k positive contributing terms for a single preprocessed review."""
     if top_k <= 0 or not processed_text.strip():
         return []
+
+    if isinstance(model, TextCNNClassifier):
+        pairs = sorted(
+            ((tok[:100], score) for tok, score in model.token_weights(processed_text)),
+            key=lambda item: (-item[1], item[0]),
+        )
+        return [
+            KeywordWeight(
+                term=term,
+                weight=round(min(max(score, 0.000001), 99.999999), 6),
+            )
+            for term, score in pairs[:top_k]
+        ]
 
     vec, class_coef = _unwrap_pipeline(model, predicted_class)
     if vec is None or not hasattr(vec, "transform") or not hasattr(vec, "get_feature_names_out"):
@@ -150,6 +173,8 @@ def extract_review_keywords(
 
 def _load_bundle_artifacts(bundle_dir: Path, meta: dict) -> _LoadedBundle:
     artifacts_map = meta.get("artifacts", {})
+    artifact_format = meta.get("artifact_format", "joblib")
+    target_torch_device = detect_device() if artifact_format == "torch" else "cpu"
     models: dict[tuple[str, str], object] = {}
     for variant in DATASET_VARIANTS:
         for task in TASKS:
@@ -160,9 +185,14 @@ def _load_bundle_artifacts(bundle_dir: Path, meta: dict) -> _LoadedBundle:
             artifact_path = bundle_dir / filename
             if not artifact_path.exists():
                 raise ModelNotFoundError(f"Missing artifact file {artifact_path}")
-            models[(variant, task)] = joblib.load(artifact_path)
+            if artifact_format == "torch" or artifact_path.suffix == ".pt":
+                models[(variant, task)] = TextCNNClassifier.load(
+                    artifact_path, device=target_torch_device
+                )
+            else:
+                models[(variant, task)] = joblib.load(artifact_path)
 
-    device = resolve_model_device(models)
+    device = target_torch_device if artifact_format == "torch" else resolve_model_device(models)
     return _LoadedBundle(meta=meta, device=device, models=models)
 
 
@@ -211,11 +241,13 @@ class ModelManager:
             model_name=model_name,
             status="pre-warm" if loaded is not None else "sleep",
             device=loaded.device if loaded is not None else None,
+            artifact_format=meta.get("artifact_format", "joblib"),
             variants=meta.get("variants", list(DATASET_VARIANTS)),
             tasks=meta.get("tasks", list(TASKS)),
             model_version=meta.get("model_version"),
             description=meta.get("description", ""),
             metrics=meta.get("metrics"),
+            pilot_metrics=meta.get("pilot_metrics"),
         )
 
     def list_models(self) -> list[ModelInfo]:

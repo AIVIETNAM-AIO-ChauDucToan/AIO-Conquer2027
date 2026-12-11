@@ -7,31 +7,46 @@ from pathlib import Path
 import joblib
 import pandas as pd
 import sklearn
+import torch
 from sklearn.ensemble import VotingClassifier
 from sklearn.metrics import accuracy_score, f1_score
 from sklearn.model_selection import StratifiedGroupKFold
-from sklearn.pipeline import Pipeline
+from sklearn.pipeline import FeatureUnion, Pipeline
 
-from ai.augmentation import augment_dataset
-from ai.data import add_text_labels, load_student_feedback
+from ai.augmentation import DEFAULT_VERIFIER_PATH, augment_dataset
+from ai.data import (
+    DEFAULT_PILOT_FILE,
+    add_text_labels,
+    load_pilot_feedback,
+    load_student_feedback,
+)
 from ai.models import DATASET_VARIANTS, MODEL_REGISTRY, SEED, TASKS, get_model_spec
 from ai.preprocessing import preprocess_dataset
+from ai.textcnn import TextCNNClassifier
 
 DEFAULT_ARTIFACTS_DIR = Path(
     os.environ.get("AI_ARTIFACTS_DIR", Path(__file__).resolve().parents[2] / "artifacts")
 )
-ARTIFACT_FILENAME_TEMPLATE = "{variant}_{task}.joblib"
+ARTIFACT_FILENAME_TEMPLATES = {
+    "joblib": "{variant}_{task}.joblib",
+    "torch": "{variant}_{task}.pt",
+}
 
 
 def prepare_datasets(
     raw_df: pd.DataFrame | None = None,
     *,
     fixed_aug_n: int | None = None,
+    pilot_file: Path | str | None = DEFAULT_PILOT_FILE,
+    verifier_path: Path | str | None = DEFAULT_VERIFIER_PATH,
     seed: int = SEED,
 ) -> dict[str, pd.DataFrame]:
-    """Preprocess raw UIT-VSFC data and produce both `uit_vsfc` and `augmented` DataFrames."""
+    """Preprocess raw UIT-VSFC (and optional pilot) data into `uit_vsfc` and `augmented` DataFrames."""
     if raw_df is None:
         raw_df = load_student_feedback(with_labels=True)
+        if pilot_file is not None and Path(pilot_file).is_file():
+            pilot_df = load_pilot_feedback(pilot_file)
+            raw_df = pd.concat([raw_df, pilot_df], ignore_index=True)
     elif not {"sentiment_label", "topic_label", "origin"}.issubset(raw_df.columns):
         raw_df = add_text_labels(raw_df)
 
@@ -39,7 +54,12 @@ def prepare_datasets(
     uit_vsfc_df = pd.DataFrame(processed_rows)
     uit_vsfc_df["is_codeswitch_aug"] = 0
 
-    augmented_df = augment_dataset(uit_vsfc_df, fixed_n=fixed_aug_n, seed=seed)
+    augmented_df = augment_dataset(
+        uit_vsfc_df,
+        fixed_n=fixed_aug_n,
+        verifier_path=verifier_path,
+        seed=seed,
+    )
     return {"uit_vsfc": uit_vsfc_df, "augmented": augmented_df}
 
 
@@ -59,10 +79,25 @@ def _set_overrides(
     estimator: object,
     min_df: int | None = None,
     lsa_components: int | None = None,
+    textcnn_epochs: int | None = None,
 ) -> None:
+    if isinstance(estimator, TextCNNClassifier):
+        if min_df is not None:
+            estimator.min_freq = min_df
+        if textcnn_epochs is not None:
+            estimator.epochs = textcnn_epochs
+        return
+
+    if isinstance(estimator, FeatureUnion):
+        for _, sub in estimator.transformer_list:
+            _set_overrides(sub, min_df=min_df, lsa_components=lsa_components)
+        return
+
     if isinstance(estimator, Pipeline):
         features = estimator.named_steps.get("features")
-        if isinstance(features, Pipeline):
+        if isinstance(features, FeatureUnion):
+            _set_overrides(features, min_df=min_df, lsa_components=lsa_components)
+        elif isinstance(features, Pipeline):
             tfidf = features.named_steps.get("tfidf")
             if min_df is not None and hasattr(tfidf, "min_df"):
                 tfidf.min_df = min_df
@@ -71,9 +106,15 @@ def _set_overrides(
                 svd.n_components = lsa_components
         elif min_df is not None and hasattr(features, "min_df"):
             features.min_df = min_df
-    elif isinstance(estimator, VotingClassifier):
+        return
+
+    if isinstance(estimator, VotingClassifier):
         for _, sub in estimator.estimators:
             _set_overrides(sub, min_df=min_df, lsa_components=lsa_components)
+        return
+
+    if min_df is not None and hasattr(estimator, "min_df"):
+        estimator.min_df = min_df
 
 
 def _train_single_artifact(
@@ -84,23 +125,44 @@ def _train_single_artifact(
     train_labels: list[str],
     eval_texts: list[str],
     eval_labels: list[str],
+    pilot_texts: list[str],
+    pilot_labels: list[str],
     output_path: Path,
     min_df: int | None = None,
     lsa_components: int | None = None,
-) -> tuple[str, str, str, dict[str, float]]:
-    model = get_model_spec(model_name).make()
-    _set_overrides(model, min_df=min_df, lsa_components=lsa_components)
+    textcnn_epochs: int | None = None,
+    single_torch_thread: bool = False,
+) -> tuple[str, str, str, dict[str, float], dict[str, float]]:
+    spec = get_model_spec(model_name)
+    if spec.artifact_format == "torch" and single_torch_thread:
+        torch.set_num_threads(1)
 
+    model = spec.make()
+    _set_overrides(
+        model,
+        min_df=min_df,
+        lsa_components=lsa_components,
+        textcnn_epochs=textcnn_epochs,
+    )
     model.fit(train_texts, train_labels)
 
+    classes = TASKS[task]["classes"]
     metrics: dict[str, float] = {}
     if eval_texts:
         preds = model.predict(eval_texts)
-        metrics = compute_metrics(eval_labels, preds, TASKS[task]["classes"])
+        metrics = compute_metrics(eval_labels, preds, classes)
+
+    pilot_metrics: dict[str, float] = {}
+    if pilot_texts:
+        pilot_preds = model.predict(pilot_texts)
+        pilot_metrics = compute_metrics(pilot_labels, pilot_preds, classes)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump(model, output_path, compress=3)
-    return model_name, variant, task, metrics
+    if spec.artifact_format == "torch":
+        model.save(output_path)
+    else:
+        joblib.dump(model, output_path, compress=3)
+    return model_name, variant, task, metrics, pilot_metrics
 
 
 def _evaluate_single_fold(
@@ -114,9 +176,20 @@ def _evaluate_single_fold(
     eval_labels: list[str],
     min_df: int | None = None,
     lsa_components: int | None = None,
+    textcnn_epochs: int | None = None,
+    single_torch_thread: bool = False,
 ) -> dict[str, object]:
-    model = get_model_spec(model_name).make()
-    _set_overrides(model, min_df=min_df, lsa_components=lsa_components)
+    spec = get_model_spec(model_name)
+    if spec.artifact_format == "torch" and single_torch_thread:
+        torch.set_num_threads(1)
+
+    model = spec.make()
+    _set_overrides(
+        model,
+        min_df=min_df,
+        lsa_components=lsa_components,
+        textcnn_epochs=textcnn_epochs,
+    )
     model.fit(train_texts, train_labels)
     preds = model.predict(eval_texts)
     return {
@@ -135,8 +208,11 @@ def evaluate_cv(
     n_splits: int = 5,
     n_jobs: int = -1,
     fixed_aug_n: int | None = None,
+    pilot_file: Path | str | None = DEFAULT_PILOT_FILE,
+    verifier_path: Path | str | None = DEFAULT_VERIFIER_PATH,
     min_df: int | None = None,
     lsa_components: int | None = None,
+    textcnn_epochs: int | None = None,
     seed: int = SEED,
 ) -> pd.DataFrame:
     """Run StratifiedGroupKFold cross-validation on real dev rows, keeping aug rows train-only."""
@@ -145,8 +221,14 @@ def evaluate_cv(
         get_model_spec(name)
 
     if datasets_by_variant is None:
-        datasets_by_variant = prepare_datasets(fixed_aug_n=fixed_aug_n, seed=seed)
+        datasets_by_variant = prepare_datasets(
+            fixed_aug_n=fixed_aug_n,
+            pilot_file=pilot_file,
+            verifier_path=verifier_path,
+            seed=seed,
+        )
 
+    single_torch_thread = n_jobs != 1
     jobs = []
     splitter = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=seed)
     for variant in DATASET_VARIANTS:
@@ -183,6 +265,8 @@ def evaluate_cv(
                             eval_part[label_col].tolist(),
                             min_df,
                             lsa_components,
+                            textcnn_epochs,
+                            single_torch_thread,
                         )
                     )
 
@@ -210,32 +294,41 @@ def train_models(
     artifacts_dir: Path | str = DEFAULT_ARTIFACTS_DIR,
     n_jobs: int = -1,
     fixed_aug_n: int | None = None,
+    pilot_file: Path | str | None = DEFAULT_PILOT_FILE,
+    verifier_path: Path | str | None = DEFAULT_VERIFIER_PATH,
     min_df: int | None = None,
     lsa_components: int | None = None,
+    textcnn_epochs: int | None = None,
     seed: int = SEED,
 ) -> dict[str, dict]:
-    """Train 4 `.joblib` artifacts per model (`uit_vsfc`/`augmented` x `sentiment`/`topic`) in parallel."""
+    """Train 4 artifacts per model (`uit_vsfc`/`augmented` x `sentiment`/`topic`) in parallel."""
     names = list(MODEL_REGISTRY) if model_names is None else list(model_names)
     for name in names:
         get_model_spec(name)
 
     if datasets_by_variant is None:
-        datasets_by_variant = prepare_datasets(fixed_aug_n=fixed_aug_n, seed=seed)
+        datasets_by_variant = prepare_datasets(
+            fixed_aug_n=fixed_aug_n,
+            pilot_file=pilot_file,
+            verifier_path=verifier_path,
+            seed=seed,
+        )
 
+    single_torch_thread = n_jobs != 1
     base_dir = Path(artifacts_dir)
     jobs = []
     for model_name in names:
         spec = get_model_spec(model_name)
         text_col = spec.text_col
+        template = ARTIFACT_FILENAME_TEMPLATES[spec.artifact_format]
         for variant in DATASET_VARIANTS:
             df = datasets_by_variant[variant]
             dev_df = df.loc[df["split"].isin(["train", "validation"])]
             test_df = df.loc[df["split"] == "test"]
+            pilot_df = df.loc[df["split"] == "pilot_unverified"]
             for task, task_spec in TASKS.items():
                 label_col = task_spec["label"]
-                output_path = base_dir / model_name / ARTIFACT_FILENAME_TEMPLATE.format(
-                    variant=variant, task=task
-                )
+                output_path = base_dir / model_name / template.format(variant=variant, task=task)
                 jobs.append(
                     joblib.delayed(_train_single_artifact)(
                         model_name,
@@ -245,9 +338,13 @@ def train_models(
                         dev_df[label_col].tolist(),
                         test_df[text_col].tolist(),
                         test_df[label_col].tolist(),
+                        pilot_df[text_col].tolist(),
+                        pilot_df[label_col].tolist(),
                         output_path,
                         min_df,
                         lsa_components,
+                        textcnn_epochs,
+                        single_torch_thread,
                     )
                 )
 
@@ -256,27 +353,36 @@ def train_models(
     metrics_by_model: dict[str, dict[str, dict[str, dict[str, float]]]] = {
         name: {variant: {} for variant in DATASET_VARIANTS} for name in names
     }
-    for model_name, variant, task, metrics in results:
+    pilot_by_model: dict[str, dict[str, dict[str, dict[str, float]]]] = {
+        name: {variant: {} for variant in DATASET_VARIANTS} for name in names
+    }
+    for model_name, variant, task, metrics, pilot_metrics in results:
         metrics_by_model[model_name][variant][task] = metrics
+        if pilot_metrics:
+            pilot_by_model[model_name][variant][task] = pilot_metrics
 
     metadata_by_model: dict[str, dict] = {}
     for model_name in names:
         spec = get_model_spec(model_name)
+        template = ARTIFACT_FILENAME_TEMPLATES[spec.artifact_format]
         artifacts = {
-            f"{variant}_{task}": ARTIFACT_FILENAME_TEMPLATE.format(variant=variant, task=task)
+            f"{variant}_{task}": template.format(variant=variant, task=task)
             for variant in DATASET_VARIANTS
             for task in TASKS
         }
+        has_pilot = any(pilot_by_model[model_name].values())
         meta = {
             "model_name": model_name,
             "model_version": f"{model_name}-v1",
             "description": spec.description,
+            "artifact_format": spec.artifact_format,
             "text_col": spec.text_col,
             "variants": list(DATASET_VARIANTS),
             "tasks": list(TASKS),
             "artifacts": artifacts,
             "classes": {task: task_spec["classes"] for task, task_spec in TASKS.items()},
             "metrics": metrics_by_model[model_name],
+            "pilot_metrics": pilot_by_model[model_name] if has_pilot else None,
             "sklearn_version": sklearn.__version__,
         }
         meta_path = base_dir / model_name / "meta.json"

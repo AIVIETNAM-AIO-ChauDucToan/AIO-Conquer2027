@@ -24,11 +24,13 @@ class ModelInfo(BaseModel):
     model_name: str
     status: ModelStatus
     device: str | None = None
+    artifact_format: Literal["joblib", "torch"] = "joblib"
     variants: list[DatasetVariant]
     tasks: list[TaskName]
     model_version: str | None = None
     description: str = ""
     metrics: dict[str, dict[str, dict[str, float]]] | None = None
+    pilot_metrics: dict[str, dict[str, dict[str, float]]] | None = None
 
 
 class PrewarmRequest(BaseModel):

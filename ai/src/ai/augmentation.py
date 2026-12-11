@@ -1,5 +1,6 @@
 import re
 from collections import Counter
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -7,8 +8,12 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import f1_score
 
+from ai.data import DEFAULT_NOTEBOOKS_DATA_DIR
 from ai.preprocessing import clean_sentence, remove_stopwords, tokenize
 from ai.preprocessing.dataset import remove_label_conflicts, remove_train_overlaps
+
+DEFAULT_VERIFIER_PATH = DEFAULT_NOTEBOOKS_DATA_DIR / "aug_verifier_raw.jsonl"
+CANDIDATE_COLUMNS = ["id", "raw", "new", "spans", "candidate_source"]
 
 NEGATION_WORDS = {"không", "chưa", "chẳng", "chả", "đừng"}
 PUNCTUATION_RE = re.compile(r'[.,!?;:()"…]+')
@@ -148,11 +153,53 @@ def generate_curated_candidates(
                     "raw": r.text_train,
                     "new": clean_sentence(text),
                     "spans": spans,
+                    "candidate_source": "curated_phrase",
                 }
             )
     if not rows:
-        return pd.DataFrame(columns=["id", "raw", "new", "spans"])
+        return pd.DataFrame(columns=CANDIDATE_COLUMNS)
     return pd.DataFrame(rows)
+
+
+def review_verifier_cache(
+    train_df: pd.DataFrame,
+    verifier_path: Path | str | None = DEFAULT_VERIFIER_PATH,
+) -> pd.DataFrame:
+    """Load and strictly validate cached verifier rewrites from JSONL."""
+    if verifier_path is None or not Path(verifier_path).is_file():
+        return pd.DataFrame(columns=CANDIDATE_COLUMNS)
+
+    verifier_df = pd.read_json(verifier_path, lines=True)
+    if verifier_df.empty:
+        return pd.DataFrame(columns=CANDIDATE_COLUMNS)
+
+    train_by_id = train_df.set_index("id")
+    kept = []
+    for r in verifier_df.itertuples(index=False):
+        if not getattr(r, "accepted", False):
+            continue
+        if r.id not in train_by_id.index:
+            continue
+        current_text = train_by_id.loc[r.id, "text_train"]
+        if isinstance(current_text, pd.Series):
+            current_text = current_text.iloc[0]
+        if clean_sentence(r.raw) != current_text:
+            continue
+        ok, _ = validate_candidate_strict(current_text, r.new, r.spans)
+        if not ok:
+            continue
+        kept.append(
+            {
+                "id": r.id,
+                "raw": current_text,
+                "new": clean_sentence(r.new),
+                "spans": [clean_sentence(s) for s in r.spans],
+                "candidate_source": "verifier_cache_strict",
+            }
+        )
+    if not kept:
+        return pd.DataFrame(columns=CANDIDATE_COLUMNS)
+    return pd.DataFrame(kept).drop_duplicates("id").reset_index(drop=True)
 
 
 def swap_in_rewritten_sentences(df: pd.DataFrame, rewrites: pd.DataFrame) -> pd.DataFrame:
@@ -219,13 +266,21 @@ def augment_dataset(
     fixed_n: int | None = None,
     replacement_counts: tuple[int, ...] = DEFAULT_REPLACEMENT_COUNTS,
     max_f1_drop_pp: float = DEFAULT_MAX_F1_DROP_PP,
+    verifier_path: Path | str | None = DEFAULT_VERIFIER_PATH,
     seed: int = 42,
 ) -> pd.DataFrame:
     """Apply in-place code-switching augmentation to train rows and prevent eval leakage."""
     train_df = df.loc[df["split"] == "train"]
     validation_df = df.loc[df["split"] == "validation"]
 
-    candidates = generate_curated_candidates(train_df)
+    curated = generate_curated_candidates(train_df)
+    cached = review_verifier_cache(train_df, verifier_path=verifier_path)
+    candidates = (
+        pd.concat([curated, cached], ignore_index=True)
+        .drop_duplicates("id")
+        .sort_values("id")
+        .reset_index(drop=True)
+    )
     if fixed_n is not None:
         chosen_n = min(max(fixed_n, 0), len(candidates))
     else:

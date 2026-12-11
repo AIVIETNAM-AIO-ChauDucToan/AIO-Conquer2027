@@ -8,11 +8,20 @@ DATASET_REVISION = "refs/convert/parquet"
 RAW_COLUMNS = ["id", "split", "source", "text_raw", "sentiment", "topic"]
 SENTIMENT_NAMES = {0: "negative", 1: "neutral", 2: "positive"}
 TOPIC_NAMES = {0: "lecturer", 1: "curriculum", 2: "facility", 3: "others"}
+SENTIMENT_TO_ID = {v: k for k, v in SENTIMENT_NAMES.items()}
+TOPIC_TO_ID = {v: k for k, v in TOPIC_NAMES.items()}
 
 DEFAULT_DATA_DIR = Path(
     os.environ.get("AI_DATA_DIR", Path(__file__).resolve().parents[2] / "data")
 )
 DEFAULT_RAW_FILE = DEFAULT_DATA_DIR / "raw" / "uit_vsfc_raw.parquet"
+DEFAULT_NOTEBOOKS_DATA_DIR = Path(
+    os.environ.get(
+        "AI_NOTEBOOKS_DATA_DIR",
+        Path(__file__).resolve().parents[3] / "notebooks" / "data",
+    )
+)
+DEFAULT_PILOT_FILE = DEFAULT_NOTEBOOKS_DATA_DIR / "pilot_50.csv"
 
 
 def download_student_feedback(raw_file: Path | str = DEFAULT_RAW_FILE) -> Path:
@@ -69,3 +78,21 @@ def load_student_feedback(
     if with_labels:
         return add_text_labels(df)
     return df
+
+
+def load_pilot_feedback(pilot_file: Path | str = DEFAULT_PILOT_FILE) -> pd.DataFrame:
+    """Load the unverified code-switching pilot CSV in standardized schema."""
+    pilot_df = pd.read_csv(pilot_file)
+    return pd.DataFrame(
+        {
+            "id": [f"cs_pilot_{i:04d}" for i in range(len(pilot_df))],
+            "split": "pilot_unverified",
+            "source": "codeswitch_pilot_unverified",
+            "origin": pilot_df["origin"].astype(str),
+            "text_raw": pilot_df["text"].astype(str),
+            "sentiment": pilot_df["sentiment_label"].map(SENTIMENT_TO_ID),
+            "topic": pilot_df["topic_label"].map(TOPIC_TO_ID),
+            "sentiment_label": pilot_df["sentiment_label"].astype(str),
+            "topic_label": pilot_df["topic_label"].astype(str),
+        }
+    )

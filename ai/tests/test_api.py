@@ -46,12 +46,15 @@ def _make_raw_df() -> pd.DataFrame:
 
 def test_api_lifecycle_and_predict(tmp_path):
     raw_df = _make_raw_df()
-    datasets_by_variant = prepare_datasets(raw_df, fixed_aug_n=4, seed=42)
+    datasets_by_variant = prepare_datasets(raw_df, fixed_aug_n=4, verifier_path=None, seed=42)
     models = [
         "tfidf_linear_svc",
         "tfidf_naive_bayes",
         "tfidf_random_forest",
         "lsa_logreg",
+        "wc_ridge",
+        "tfidf_rbf_svc",
+        "textcnn",
         "ensemble_soft",
     ]
     train_models(
@@ -61,6 +64,7 @@ def test_api_lifecycle_and_predict(tmp_path):
         n_jobs=2,
         min_df=1,
         lsa_components=4,
+        textcnn_epochs=2,
     )
 
     client = TestClient(create_app(artifacts_dir=tmp_path))
@@ -77,6 +81,7 @@ def test_api_lifecycle_and_predict(tmp_path):
     assert set(listed) == set(models)
     assert listed["tfidf_linear_svc"]["status"] == "sleep"
     assert listed["tfidf_linear_svc"]["device"] is None
+    assert listed["textcnn"]["artifact_format"] == "torch"
 
     # Get single model -> sleep, unknown or invalid -> 404
     assert client.get("/v1/models/tfidf_linear_svc").json()["status"] == "sleep"
@@ -113,7 +118,7 @@ def test_api_lifecycle_and_predict(tmp_path):
         assert prewarm_resp.status_code == 200
         prewarm_data = prewarm_resp.json()
         assert prewarm_data["status"] == "pre-warm"
-        assert prewarm_data["device"] in {"cpu", "cuda"}
+        assert prewarm_data["device"] in {"cpu", "cuda", "mps"}
 
     assert client.get("/v1/models/tfidf_linear_svc").json()["status"] == "pre-warm"
 
@@ -173,24 +178,46 @@ def test_api_lifecycle_and_predict(tmp_path):
     assert batch_resp.status_code == 200
     assert len(batch_resp.json()) == 2
 
-    # Prediction & keyword extraction across all other model families
-    for model_name in ("tfidf_naive_bayes", "tfidf_random_forest", "lsa_logreg", "ensemble_soft"):
+    # Prediction & keyword extraction across all other model families (including wc_ridge, rbf_svc, textcnn)
+    for model_name in (
+        "tfidf_naive_bayes",
+        "tfidf_random_forest",
+        "lsa_logreg",
+        "wc_ridge",
+        "tfidf_rbf_svc",
+        "textcnn",
+        "ensemble_soft",
+    ):
         assert client.post("/v1/prewarm", json={"model_name": model_name}).status_code == 200
-        resp = client.post(
-            "/v1/predict",
-            json={
-                "model_name": model_name,
-                "text": "Phòng thực hành máy tính rất hiện đại",
-                "top_k_keywords": 3,
-            },
-        )
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["sentiment"] in {"negative", "neutral", "positive"}
-        assert data["topic"] in {"lecturer", "curriculum", "facility", "others"}
-        assert -1.0 <= data["sentiment_score"] <= 1.0
+        for variant in ("augmented", "uit_vsfc"):
+            resp = client.post(
+                "/v1/predict",
+                json={
+                    "model_name": model_name,
+                    "text": "Phòng thực hành máy tính rất hiện đại",
+                    "variant": variant,
+                    "top_k_keywords": 3,
+                },
+            )
+            assert resp.status_code == 200
+            data = resp.json()
+            assert data["sentiment"] in {"negative", "neutral", "positive"}
+            assert data["topic"] in {"lecturer", "curriculum", "facility", "others"}
+            assert -1.0 <= data["sentiment_score"] <= 1.0
 
-    # Delete removes from pre-warm cache (back to sleep), keeps .joblib files on disk
+    # Delete removes from pre-warm cache (back to sleep), keeps .pt / .joblib files on disk
+    del_cnn = client.delete("/v1/models/textcnn")
+    assert del_cnn.status_code == 200
+    assert del_cnn.json()["status"] == "sleep"
+    assert (tmp_path / "textcnn" / "augmented_sentiment.pt").is_file()
+    assert (
+        client.post(
+            "/v1/predict",
+            json={"model_name": "textcnn", "text": "Thầy dạy hay"},
+        ).status_code
+        == 409
+    )
+
     del_resp = client.delete("/v1/models/tfidf_linear_svc")
     assert del_resp.status_code == 200
     assert del_resp.json()["status"] == "sleep"

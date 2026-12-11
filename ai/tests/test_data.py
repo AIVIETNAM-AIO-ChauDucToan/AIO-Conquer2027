@@ -3,9 +3,11 @@ import pandas as pd
 
 import ai.data as ai_data
 from ai.data import (
+    DEFAULT_PILOT_FILE,
     RAW_COLUMNS,
     add_text_labels,
     download_student_feedback,
+    load_pilot_feedback,
     load_student_feedback,
 )
 from ai.preprocessing import preprocess_dataset
@@ -134,3 +136,37 @@ def test_load_student_feedback_interoperates_with_preprocess_dataset(tmp_path, m
     processed = preprocess_dataset(df.to_dict("records"))
     assert len(processed) == 4
     assert {row["split"] for row in processed} == {"train", "validation", "test"}
+
+
+def test_load_pilot_feedback_synthetic_and_notebook_file(tmp_path):
+    pilot_csv = tmp_path / "pilot.csv"
+    pd.DataFrame(
+        [
+            {
+                "text": "Thầy giảng bài rất cuốn, ví dụ thực tế hay",
+                "sentiment_label": "positive",
+                "topic_label": "lecturer",
+                "origin": "llm_synthetic_unverified",
+            }
+        ]
+    ).to_csv(pilot_csv, index=False)
+
+    pilot_df = load_pilot_feedback(pilot_csv)
+    assert pilot_df["id"].tolist() == ["cs_pilot_0000"]
+    assert pilot_df["split"].tolist() == ["pilot_unverified"]
+    assert pilot_df["source"].tolist() == ["codeswitch_pilot_unverified"]
+    assert pilot_df["sentiment"].tolist() == [2]
+    assert pilot_df["topic"].tolist() == [0]
+
+    processed = preprocess_dataset(
+        [
+            {"id": "tr_0", "split": "train", "text_raw": "Phòng học sạch", "sentiment": 2, "topic": 2},
+            *pilot_df.to_dict("records"),
+        ]
+    )
+    assert {row["split"] for row in processed} == {"train", "pilot_unverified"}
+
+    if DEFAULT_PILOT_FILE.is_file():
+        real_pilot = load_pilot_feedback(DEFAULT_PILOT_FILE)
+        assert len(real_pilot) == 50
+        assert (real_pilot["split"] == "pilot_unverified").all()
