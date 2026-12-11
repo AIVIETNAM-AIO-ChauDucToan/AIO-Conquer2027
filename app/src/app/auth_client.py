@@ -1,5 +1,6 @@
 import os
 from dataclasses import dataclass, field
+from math import ceil
 from threading import RLock
 
 import httpx
@@ -14,6 +15,28 @@ class ApiError(Exception):
 
 class SignInError(ApiError):
     """An error message that can be shown on the sign-in form."""
+
+
+# Keep in step with the API defaults LOGIN_RATE_LIMIT_MAX_FAILURES and
+# LOGIN_RATE_LIMIT_WINDOW_SECONDS.
+LOGIN_MAX_FAILURES = 5
+LOGIN_LOCK_MINUTES = 15
+INVALID_CREDENTIALS_MESSAGE = (
+    "Email hoặc mật khẩu không đúng. "
+    f"Lưu ý: tài khoản sẽ bị tạm khóa {LOGIN_LOCK_MINUTES} phút "
+    f"sau {LOGIN_MAX_FAILURES} lần đăng nhập sai."
+)
+
+
+def _locked_message(retry_after):
+    try:
+        minutes = max(1, ceil(int(retry_after) / 60))
+    except (TypeError, ValueError):
+        minutes = LOGIN_LOCK_MINUTES
+    return (
+        f"Tài khoản tạm thời bị khóa do đăng nhập sai {LOGIN_MAX_FAILURES} lần. "
+        f"Vui lòng thử lại sau {minutes} phút."
+    )
 
 
 class SessionExpired(ApiError):
@@ -108,7 +131,9 @@ def authenticate(email, password):
     except ApiError as exc:
         raise SignInError("Không thể kết nối với dịch vụ đăng nhập. Vui lòng thử lại sau.") from exc
     if response.status_code == 401:
-        raise SignInError("Email hoặc mật khẩu không đúng.")
+        raise SignInError(INVALID_CREDENTIALS_MESSAGE)
+    if response.status_code == 429:
+        raise SignInError(_locked_message(response.headers.get("Retry-After")))
     if response.status_code == 403:
         raise SignInError("Tài khoản của bạn không có quyền truy cập.")
     if not response.is_success:

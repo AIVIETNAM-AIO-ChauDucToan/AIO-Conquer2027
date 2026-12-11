@@ -44,6 +44,9 @@ class AuthStatus:
     INVALID_CREDENTIALS: Final[StatusCode] = StatusCode(
         "AUTH_401_INVALID_CREDENTIALS", 401, "Invalid email or password"
     )
+    RATE_LIMITED: Final[StatusCode] = StatusCode(
+        "AUTH_429_TOO_MANY_ATTEMPTS", 429, "Too many login attempts"
+    )
     INVALID_TOKEN: Final[StatusCode] = StatusCode(
         "AUTH_401_INVALID_TOKEN", 401, "Invalid or expired token"
     )

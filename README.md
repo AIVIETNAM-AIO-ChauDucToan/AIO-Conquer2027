@@ -19,11 +19,13 @@ in `dataset/raw_split`. The CSVs are supplied separately from the repository.
 For another location, set `DEMO_DATASET_DIR` to the absolute path in your
 shell or your local `.env`.
 
-Run `just run` from the project folder. The command starts PostgreSQL, applies
-migrations, loads the historical feedback, and starts FastAPI and Streamlit.
-It installs the required dependencies on first use. Open
+Run `just run` from the project folder. The command builds the Docker images,
+starts PostgreSQL, applies migrations, loads the historical feedback, and starts
+FastAPI and Streamlit, each in its own container. Open
 <http://127.0.0.1:4173/> for the dashboard or <http://127.0.0.1:8000/docs>
-for the API docs. Keep the terminal open and press Ctrl+C to stop the app processes.
+for the API docs. Keep the terminal open and press Ctrl+C to stop the containers.
+Set `API_PORT` or `UI_PORT` in `.env` to publish them on other ports. For
+hot-reload development without containers, use `just api` and `just ui`.
 
 The first run needs OpenSSL and an internet connection. If `.env` is absent,
 `just run` creates it with private database and demo member passwords. Sign in as
@@ -36,10 +38,10 @@ configuration.
 | --- | --- |
 | `just` | List available commands |
 | `just setup` | Set up a new checkout or install dependency changes after pulling |
-| `just run` | Start PostgreSQL, run migrations, seed historical feedback, and launch FastAPI and Streamlit |
+| `just run` | Build and start PostgreSQL, migrations, the feedback seed, FastAPI, and Streamlit in Docker |
 | `just ui` | Start the Streamlit dashboard only |
 | `just api` | Start FastAPI only |
-| `just db` / `just db-down` | Start or stop local PostgreSQL via Docker Compose |
+| `just db` / `just db-down` | Start local PostgreSQL, or stop all Docker services |
 | `just migrate` / `just migrate-status` | Apply pending Alembic migrations or check the current revision |
 | `just seed` | Start PostgreSQL, apply migrations, and [load historical feedback](backend/README.md#demo-feedback-seed) |
 | `just test` / `just lint` / `just format` | Run backend tests, lint checks, or formatting |

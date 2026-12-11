@@ -1,3 +1,13 @@
+x-backend: &backend
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+  image: aio-conquer2027-backend
+  env_file: .env
+  environment:
+    # Containers reach PostgreSQL on the Compose network, not the published host port.
+    DATABASE_URL: "postgresql://aio:${POSTGRES_PASSWORD}@db:5432/aio"
+
 services:
   db:
     image: postgres:16
@@ -15,6 +25,52 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  migrate:
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  seed:
+    <<: *backend
+    profiles: [seed]
+    command: ["python", "-m", "backend.seed_demo", "/data"]
+    volumes:
+      - "${DEMO_DATASET_DIR:-./dataset/raw_split}:/data:ro"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  api:
+    <<: *backend
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      # Probe quickly during startup so the UI starts promptly, then rarely to keep logs quiet.
+      start_period: 30s
+      start_interval: 1s
+      interval: 5m
+      timeout: 3s
+      retries: 3
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  ui:
+    build:
+      context: .
+      dockerfile: app/Dockerfile
+    image: aio-conquer2027-ui
+    environment:
+      API_BASE_URL: http://api:8000
+    ports:
+      - "127.0.0.1:${UI_PORT:-4173}:4173"
+    depends_on:
+      api:
+        condition: service_healthy
 
 volumes:
   pgdata:

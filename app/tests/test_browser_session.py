@@ -6,7 +6,13 @@ from starlette.applications import Starlette
 from starlette.routing import Route
 
 from app.auth_client import ApiSession
-from app.browser_session import BRIDGE_PATH, COOKIE_NAME, BrowserSessions, exchange_browser_session
+from app.browser_session import (
+    BRIDGE_PATH,
+    COOKIE_NAME,
+    SESSION_MAX_AGE,
+    BrowserSessions,
+    exchange_browser_session,
+)
 from test_auth_client import ACCOUNT
 
 
@@ -27,7 +33,7 @@ class BrowserSessionTest(unittest.IsolatedAsyncioTestCase):
         reply = await self.browser.post(BRIDGE_PATH, headers=headers)
         self.assertEqual(reply.status_code, 204)
         cookie = reply.headers["set-cookie"]
-        for attribute in ("HttpOnly", "SameSite=lax", "Secure", "Max-Age="):
+        for attribute in ("HttpOnly", "SameSite=lax", "Secure", f"Max-Age={SESSION_MAX_AGE}"):
             self.assertIn(attribute, cookie)
         for value in (handoff, self.session.access_token, self.session.refresh_token):
             self.assertNotIn(value, cookie)
