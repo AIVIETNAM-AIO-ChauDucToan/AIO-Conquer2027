@@ -61,7 +61,11 @@ def _confirm():
         headers["Import-Default-Timestamp"] = default_timestamp
     try:
         result = api_request(
-            "POST", "/admin/imports/confirm", content=s.import_bytes, headers=headers,
+            "POST",
+            "/admin/imports/confirm",
+            content=s.import_bytes,
+            headers=headers,
+            timeout=60,
         )
     except SessionExpired:
         st.rerun()
@@ -70,6 +74,7 @@ def _confirm():
             _reset()
         s.import_error = exc
         st.rerun()
+    s.pop("fb_last_analysis", None)
     s.import_result = result
     st.rerun()
 

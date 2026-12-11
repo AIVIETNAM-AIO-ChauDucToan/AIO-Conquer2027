@@ -2,9 +2,24 @@ from html import escape
 
 import streamlit as st
 
-from app.review_data import ENGLISH_GLOSSARY, english_matches, module_label
+from app.ai_models_view import ai_error_message, model_option_label
+from app.auth_client import ApiError, SessionExpired
+from app.review_data import (
+    ENGLISH_GLOSSARY,
+    SENTIMENT_LABELS,
+    TOPIC_LABELS,
+    UNLABELED,
+    english_matches,
+    module_label,
+)
+from app.session_ui import api_request
 
 PAGE_SIZE = 5
+DEFAULT_AI_VARIANT = "augmented"
+SENTIMENT_OPTIONS = list(SENTIMENT_LABELS.values())
+SENTIMENT_API_VALUES = {label: key for key, label in SENTIMENT_LABELS.items()}
+TOPIC_OPTIONS = list(TOPIC_LABELS.values())
+TOPIC_API_VALUES = {label: key for key, label in TOPIC_LABELS.items()}
 
 SENTIMENT_META = {
     "Positive": ("↑", "Positive"),
@@ -63,9 +78,60 @@ def _close_detail():
     st.session_state.selected = None
 
 
+def _load_ai_models():
+    s = st.session_state
+    if not s.get("fb_ai_models_loaded"):
+        try:
+            s.fb_ai_models_cache = api_request("GET", "/admin/ai/models", timeout=15)
+            s.fb_ai_models_error = None
+        except SessionExpired:
+            st.rerun()
+        except ApiError as exc:
+            s.fb_ai_models_cache = []
+            s.fb_ai_models_error = ai_error_message(exc)
+        s.fb_ai_models_loaded = True
+    return s.fb_ai_models_cache, s.fb_ai_models_error
+
+
+def _load_review_analysis(review_id):
+    cache = st.session_state.setdefault("fb_last_analysis", {})
+    if review_id not in cache:
+        try:
+            cache[review_id] = api_request(
+                "GET", f"/admin/reviews/{review_id}/analysis", timeout=15
+            )
+        except SessionExpired:
+            st.rerun()
+        except ApiError:
+            return None
+    return cache.get(review_id)
+
+
+def _select_ai_model(models, key):
+    by_name = {model["model_name"]: model for model in models}
+    names = list(by_name)
+    active = next((model for model in models if model.get("is_active")), None)
+    if st.session_state.get(key) not in by_name:
+        st.session_state[key] = active["model_name"] if active else names[0]
+    selected_name = st.selectbox(
+        "Model AI",
+        names,
+        format_func=lambda name: model_option_label(by_name[name]),
+        key=key,
+    )
+    return selected_name, by_name[selected_name]
+
+
 @st.dialog("Chi tiết feedback", width=460, position="right", on_dismiss=_close_detail)
-def _detail_drawer(row):
+def _detail_drawer(row, models=(), ai_error=None):
     row_id = row[0]
+    review_id = int(row_id.lstrip("#"))
+    cached = _load_review_analysis(review_id)
+    score_value = (
+        cached["sentiment_score"]
+        if row[5] is None and cached and cached.get("sentiment_score") is not None
+        else row[5]
+    )
     highlighted_html, english_terms = _highlight_english(row[3])
 
     st.html(
@@ -86,7 +152,7 @@ def _detail_drawer(row):
         f"  </div>"
         f"</div>"
         f'<div class="drawer-grid">'
-        f'  <div><div class="drawer-label">SENTIMENT</div>{_sentiment_pill_html(row[4], row[5], with_dot=True)}</div>'
+        f'  <div><div class="drawer-label">SENTIMENT</div>{_sentiment_pill_html(row[4], score_value, with_dot=True)}</div>'
         f'  <div><div class="drawer-label">CHỦ ĐỀ</div>{_topic_pills_html(row[6])}</div>'
         f"</div>"
     )
@@ -104,7 +170,132 @@ def _detail_drawer(row):
         )
 
     with st.expander("GIẢI THÍCH ĐIỂM SỐ", expanded=True):
-        st.caption("Dữ liệu hiện có chưa bao gồm điểm cảm xúc.")
+        has_details = bool(
+            cached
+            and (
+                cached.get("sentiment_score") is not None
+                or cached.get("model_version")
+                or cached.get("keywords")
+            )
+        )
+        if has_details:
+            if cached.get("model_version") == "manual" and cached.get("sentiment_score") is None:
+                st.caption("Nhãn được admin chỉnh sửa thủ công (`manual`).")
+            else:
+                meta_parts = []
+                if cached.get("model_version"):
+                    meta_parts.append(f"Model: `{cached['model_version']}`")
+                if cached.get("sentiment_score") is not None:
+                    meta_parts.append(f"Điểm cảm xúc: `{cached['sentiment_score']:+.3f}`")
+                if meta_parts:
+                    st.caption(" · ".join(meta_parts))
+            if sent_probs := cached.get("sentiment_probabilities"):
+                st.caption(
+                    "Sentiment: "
+                    + " · ".join(
+                        f"{SENTIMENT_LABELS.get(k, k)} {prob:.0%}"
+                        for k, prob in sent_probs.items()
+                    )
+                )
+            if topic_probs := cached.get("topic_probabilities"):
+                st.caption(
+                    "Chủ đề: "
+                    + " · ".join(
+                        f"{TOPIC_LABELS.get(k, k)} {prob:.0%}"
+                        for k, prob in topic_probs.items()
+                    )
+                )
+            if cached.get("keywords"):
+                st.caption(
+                    "Từ khoá nổi bật: "
+                    + ", ".join(
+                        f"`{item['term']}` ({item['weight']:+.2f})"
+                        for item in cached["keywords"]
+                    )
+                )
+        else:
+            st.caption("Dữ liệu hiện có chưa bao gồm điểm cảm xúc.")
+
+    with st.expander("DỰ ĐOÁN LẠI BẰNG AI", expanded=True):
+        if notice := st.session_state.pop("fb_drawer_notice", None):
+            st.success(notice)
+        if error := st.session_state.pop("fb_drawer_error", None):
+            st.error(error)
+
+        if ai_error:
+            st.caption(ai_error)
+        elif not models:
+            st.caption("Chưa có model AI nào. Hãy pre-warm model ở mục Quản lý AI.")
+        else:
+            selected_name, selected_model = _select_ai_model(models, f"fb_drawer_model_{review_id}")
+            if selected_model.get("status") != "pre-warm":
+                st.caption("Model đang sleep — hãy pre-warm ở mục Quản lý AI trước.")
+            if st.button(
+                "Dự đoán lại",
+                key=f"fb_drawer_predict_{review_id}",
+                type="primary",
+                icon=":material/auto_awesome:",
+                disabled=selected_model.get("status") != "pre-warm",
+            ):
+                try:
+                    result = api_request(
+                        "POST",
+                        f"/admin/reviews/{review_id}/analyze",
+                        json={"model_name": selected_name, "variant": DEFAULT_AI_VARIANT},
+                        timeout=30,
+                    )
+                except SessionExpired:
+                    st.rerun()
+                except ApiError as exc:
+                    st.session_state.fb_drawer_error = ai_error_message(exc)
+                    st.rerun()
+                st.session_state.setdefault("fb_last_analysis", {})[review_id] = result
+                st.session_state.pop(f"fb_edit_sentiment_{review_id}", None)
+                st.session_state.pop(f"fb_edit_topic_{review_id}", None)
+                pred_sent = SENTIMENT_LABELS.get(result["sentiment"], result["sentiment"])
+                pred_topic = TOPIC_LABELS.get(result["topic"], result["topic"])
+                st.session_state.fb_drawer_notice = (
+                    f"Đã dự đoán bằng `{result['model_name']}`: "
+                    f"Sentiment **{pred_sent}**, Chủ đề **{pred_topic}**."
+                )
+                st.rerun()
+
+    with st.expander("CHỈNH SỬA NHÃN THỦ CÔNG", expanded=True):
+        sent_key = f"fb_edit_sentiment_{review_id}"
+        topic_key = f"fb_edit_topic_{review_id}"
+        if sent_key not in st.session_state or st.session_state[sent_key] not in SENTIMENT_OPTIONS:
+            st.session_state[sent_key] = row[4] if row[4] in SENTIMENT_OPTIONS else "Neutral"
+        if topic_key not in st.session_state or st.session_state[topic_key] not in TOPIC_OPTIONS:
+            st.session_state[topic_key] = row[6] if row[6] in TOPIC_OPTIONS else "Others"
+
+        col_sent, col_topic = st.columns(2)
+        new_sentiment = col_sent.selectbox("Sentiment", SENTIMENT_OPTIONS, key=sent_key)
+        new_topic = col_topic.selectbox("Chủ đề", TOPIC_OPTIONS, key=topic_key)
+        if st.button(
+            "Lưu nhãn",
+            key=f"fb_edit_save_{review_id}",
+            icon=":material/save:",
+        ):
+            try:
+                api_request(
+                    "PATCH",
+                    f"/admin/reviews/{review_id}",
+                    json={
+                        "sentiment": SENTIMENT_API_VALUES[new_sentiment],
+                        "topic": TOPIC_API_VALUES[new_topic],
+                    },
+                    timeout=15,
+                )
+            except SessionExpired:
+                st.rerun()
+            except ApiError as exc:
+                st.session_state.fb_drawer_error = str(exc)
+                st.rerun()
+            (st.session_state.get("fb_last_analysis") or {}).pop(review_id, None)
+            st.session_state.fb_drawer_notice = (
+                f"Đã cập nhật thủ công: Sentiment **{new_sentiment}**, Chủ đề **{new_topic}**."
+            )
+            st.rerun()
 
 
 def feedback(rows, reset_filters=None):
@@ -112,8 +303,15 @@ def feedback(rows, reset_filters=None):
     s.setdefault("urgent_only", False)
     s.setdefault("fb_sort", "Mới nhất")
     sentiment_rank = {"Negative": 0, "Neutral": 1, "Positive": 2}
+    models, ai_error = _load_ai_models()
 
     with st.container(border=True, key="fb_table_card", gap=None):
+        if notice := s.pop("fb_ai_notice", None):
+            st.success(notice)
+        if error := s.pop("fb_ai_error", None):
+            st.error(error)
+
+        filtered = list(rows)
         with st.container(
             horizontal=True,
             vertical_alignment="center",
@@ -121,16 +319,65 @@ def feedback(rows, reset_filters=None):
             key="fb_table_toolbar",
         ):
             st.checkbox("Chỉ hiện cần xử lý gấp", key="urgent_only")
-            order = st.selectbox(
-                "Sắp xếp",
-                ["Mới nhất", "Tiêu cực trước", "Tích cực trước"],
-                format_func=lambda v: f"Sắp xếp: {v}",
-                label_visibility="collapsed",
-                key="fb_sort",
-                width=210,
-            )
+            with st.container(horizontal=True, vertical_alignment="center", width="content"):
+                order = st.selectbox(
+                    "Sắp xếp",
+                    ["Mới nhất", "Tiêu cực trước", "Tích cực trước"],
+                    format_func=lambda v: f"Sắp xếp: {v}",
+                    label_visibility="collapsed",
+                    key="fb_sort",
+                    width=210,
+                )
+                with st.popover("Dự đoán AI", icon=":material/auto_awesome:"):
+                    if ai_error:
+                        st.error(ai_error)
+                    elif not models:
+                        st.caption("Chưa có model AI nào. Hãy train và pre-warm ở mục Quản lý AI.")
+                    else:
+                        selected_name, selected_model = _select_ai_model(models, "fb_batch_model")
+                        mode = st.radio(
+                            "Phạm vi dự đoán",
+                            ["Chỉ feedback chưa có nhãn", "Dự đoán lại tất cả feedback đang lọc"],
+                            key="fb_batch_mode",
+                        )
+                        repredict_all = mode == "Dự đoán lại tất cả feedback đang lọc"
+                        target_ids = [
+                            int(row[0].lstrip("#"))
+                            for row in filtered
+                            if repredict_all or row[4] == UNLABELED
+                        ][:500]
+                        st.caption(f"Áp dụng cho {len(target_ids)} feedback đang lọc (tối đa 500/lượt).")
+                        if selected_model.get("status") != "pre-warm":
+                            st.caption("Model đang ở trạng thái sleep — hãy pre-warm ở mục Quản lý AI.")
+                        if st.button(
+                            "Chạy dự đoán",
+                            key="fb_batch_predict_btn",
+                            type="primary",
+                            disabled=selected_model.get("status") != "pre-warm" or not target_ids,
+                        ):
+                            try:
+                                result = api_request(
+                                    "POST",
+                                    "/admin/reviews/analyze",
+                                    json={
+                                        "model_name": selected_name,
+                                        "variant": DEFAULT_AI_VARIANT,
+                                        "review_ids": target_ids,
+                                    },
+                                    timeout=60,
+                                )
+                            except SessionExpired:
+                                st.rerun()
+                            except ApiError as exc:
+                                s.fb_ai_error = ai_error_message(exc)
+                                st.rerun()
+                            s.pop("fb_last_analysis", None)
+                            s.fb_ai_notice = (
+                                f"Đã dự đoán {result['analyzed_count']} feedback bằng "
+                                f"`{result['model_name']}`."
+                            )
+                            st.rerun()
 
-        filtered = list(rows)
         if order == "Tiêu cực trước":
             filtered.sort(key=lambda r: sentiment_rank.get(r[4], 3))
         elif order == "Tích cực trước":
@@ -201,4 +448,4 @@ def feedback(rows, reset_filters=None):
     if selected_id:
         selected_row = next((r for r in rows if r[0] == selected_id), None)
         if selected_row:
-            _detail_drawer(selected_row)
+            _detail_drawer(selected_row, models, ai_error)

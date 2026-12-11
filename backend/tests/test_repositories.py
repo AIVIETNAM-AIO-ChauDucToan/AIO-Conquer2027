@@ -279,6 +279,22 @@ async def test_statistics(users_repo, reviews, terms):
     assert [k["term"] for k in await terms.top_keywords(sentiment="negative")] == []
 
 
+async def test_count_unanalyzed(users_repo, reviews):
+    user = await create_user(users_repo, "alice", "alice@example.com", HASH)
+    pending_one = await create_review(reviews, user.id, "first pending")
+    pending_two = await create_review(reviews, user.id, "second pending")
+    analyzed = await create_review(reviews, user.id, "done")
+    await reviews.save_analysis(analyzed.id, "lecturer", "positive", 0.9, "v1", [])
+
+    assert await reviews.count_unanalyzed() == 2
+
+    await reviews.soft_delete(pending_one.id)
+    assert await reviews.count_unanalyzed() == 1
+
+    await reviews.save_analysis(pending_two.id, "others", "neutral", 0.0, "v1", [])
+    assert await reviews.count_unanalyzed() == 0
+
+
 @pytest.mark.parametrize(
     "scheme", ["postgres", "postgresql", "postgresql+asyncpg", "mysql+aiomysql", "sqlite+aiosqlite"]
 )

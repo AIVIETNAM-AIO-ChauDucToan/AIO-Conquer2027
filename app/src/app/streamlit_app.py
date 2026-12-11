@@ -9,7 +9,7 @@ from app.admin_filters import PERIODS, filter_records
 from app.auth_client import ApiError, SessionExpired
 from app.feedback_time import age_label
 from app.navigation import (
-    DASHBOARD, FEEDBACK_DETAIL, IMPORT_DATA, LOGIN, MY_FEEDBACK, ROLE_MENUS, SUBMIT_FEEDBACK,
+    AI_MODELS, DASHBOARD, FEEDBACK_DETAIL, IMPORT_DATA, LOGIN, MY_FEEDBACK, ROLE_MENUS, SUBMIT_FEEDBACK,
 )
 from app.review_data import (
     COLUMNS, MODULE_ORDER, TOPIC_HINTS, TOPIC_LABELS, admin_rows, module_label, module_option, ordered_reviews,
@@ -195,6 +195,12 @@ if page == IMPORT_DATA:
     render_import(account["id"])
     st.stop()
 
+if page == AI_MODELS:
+    from app.ai_models_view import render_ai_models
+    render_scope_counts(records)
+    render_ai_models()
+    st.stop()
+
 header, actions = st.columns([3, 2], vertical_alignment="center")
 header.title(page)
 header_count = header.empty()
@@ -270,7 +276,17 @@ export_slot.download_button(
 )
 if page == DASHBOARD:
     from app.dashboard import dashboard
-    dashboard(rows, go)
+    dashboard(
+        rows,
+        go,
+        filters={
+            "scope": s.scope,
+            "topic": topic,
+            "sentiment": sentiment,
+            "period": period,
+            "query": query,
+        },
+    )
 else:
     from app.feedback import feedback
     feedback(rows, reset_filters=reset_filters)

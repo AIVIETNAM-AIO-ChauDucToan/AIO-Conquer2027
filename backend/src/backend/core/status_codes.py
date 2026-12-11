@@ -58,9 +58,21 @@ class AuthStatus:
     )
 
 
+class AiStatus:
+    MODEL_NOT_FOUND: Final[StatusCode] = StatusCode(
+        "AI_404_MODEL_NOT_FOUND", 404, "AI model not found"
+    )
+    MODEL_SLEEPING: Final[StatusCode] = StatusCode(
+        "AI_409_MODEL_SLEEPING", 409, "AI model is not pre-warmed"
+    )
+    SERVICE_UNAVAILABLE: Final[StatusCode] = StatusCode(
+        "AI_503_SERVICE_UNAVAILABLE", 503, "AI service unavailable"
+    )
+
+
 ALL_STATUS_CODES: Final = tuple(
     status
-    for group in (SystemStatus, HealthStatus, AuthStatus)
+    for group in (SystemStatus, HealthStatus, AuthStatus, AiStatus)
     for status in vars(group).values()
     if isinstance(status, StatusCode)
 )

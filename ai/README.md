@@ -65,3 +65,15 @@ curl -X POST http://127.0.0.1:8001/v1/prewarm -H "Content-Type: application/json
 curl -X POST http://127.0.0.1:8001/v1/predict -H "Content-Type: application/json" -d '{"model_name":"tfidf_linear_svc","text":"Thầy dạy hay nhưng deadline gấp quá"}'
 curl -X DELETE http://127.0.0.1:8001/v1/models/tfidf_linear_svc
 ```
+
+## Backup & restore artifacts (`.tar.gz`)
+
+Export all trained model bundles from the running `ai` container into a compressed `.tar.gz` archive on your local machine (e.g. for Google Drive backup):
+```sh
+docker exec aio-conquer2027-ai-1 tar -czf - -C /app/ai artifacts > ~/ai-artifacts-ml.tar.gz
+```
+
+Restore the archive back into a new `ai` container:
+```sh
+docker cp ~/ai-artifacts-ml.tar.gz aio-conquer2027-ai-1:/tmp/ && docker exec aio-conquer2027-ai-1 tar -xzf /tmp/ai-artifacts-ml.tar.gz -C /app/ai
+```
