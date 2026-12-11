@@ -1,0 +1,51 @@
+text,sentiment_label,topic_label,origin
+"Thầy giảng bài rất cuốn, ví dụ thực tế nên mình nhớ lâu, đúng là một mentor tuyệt vời",positive,lecturer,llm_synthetic_unverified
+"Cô trả lời email nhanh và góp ý project rất chi tiết",positive,lecturer,llm_synthetic_unverified
+"Giảng viên môn này giải thích dễ hiểu, không hề boring như mình nghĩ",positive,lecturer,llm_synthetic_unverified
+"Thầy hay cho quiz bất ngờ nhưng mà giảng kỹ nên tụi mình vẫn theo kịp",positive,lecturer,llm_synthetic_unverified
+"Cô luôn dành thời gian office hour để hỗ trợ từng nhóm, mình rất biết ơn",positive,lecturer,llm_synthetic_unverified
+"Nội dung môn machine learning được sắp xếp hợp lý, từ cơ bản đến nâng cao",positive,curriculum,llm_synthetic_unverified
+"Bài lab thiết kế sát thực tế, làm xong là áp dụng được ngay vào đi làm",positive,curriculum,llm_synthetic_unverified
+"Môn này có nhiều case study hay, học xong thấy kiến thức khá solid",positive,curriculum,llm_synthetic_unverified
+"Mình thích kiểu đánh giá bằng project hơn là thi cuối kỳ, perfect cho người thích làm hơn học thuộc",positive,curriculum,llm_synthetic_unverified
+"Chương trình cập nhật công nghệ mới liên tục, đúng chuẩn what the industry is looking for",positive,curriculum,llm_synthetic_unverified
+"Phòng lab mới trang bị máy mạnh, chạy code mượt lắm",positive,facility,llm_synthetic_unverified
+"Wifi ở thư viện ổn định, ngồi làm assignment cả buổi không bị rớt mạng",positive,facility,llm_synthetic_unverified
+"Máy chiếu rõ nét, ngồi cuối lớp vẫn đọc được slide",positive,facility,llm_synthetic_unverified
+"Khu self-study thoáng mát, ổ cắm nhiều nên nhóm mình hay đến họp",positive,facility,llm_synthetic_unverified
+"Lịch học tuần này xếp gọn, không bị trống tiết giữa ngày, quá tiện",positive,others,llm_synthetic_unverified
+"Bên giáo vụ hỗ trợ đổi lịch thi rất nhanh, thái độ thân thiện",positive,others,llm_synthetic_unverified
+"Lớp chia nhóm ngẫu nhiên nhưng teamwork lại khá smooth, học được nhiều",positive,others,llm_synthetic_unverified
+"Thầy giảng đúng giờ, bài nào cũng có slide đầy đủ, chỉ là không có recording nên ai nghỉ là hơi khó",neutral,lecturer,llm_synthetic_unverified
+"Cô dạy bình thường, không quá đặc sắc nhưng cũng đủ để qua môn",neutral,lecturer,llm_synthetic_unverified
+"Giảng viên chấm bài theo rubric, mình thấy cũng tạm ổn",neutral,lecturer,llm_synthetic_unverified
+"Thầy nói hơi nhanh, có lúc mình theo kịp có lúc thì không",neutral,lecturer,llm_synthetic_unverified
+"Cô cho nhiều reading, phần thì hữu ích phần thì thừa, tùy chương",neutral,lecturer,llm_synthetic_unverified
+"Môn này nửa đầu lý thuyết, nửa sau làm project, tỉ lệ cũng được",neutral,curriculum,llm_synthetic_unverified
+"Mình thấy syllabus khá chuẩn nhưng chưa có gì đặc biệt so với các trường khác",neutral,curriculum,llm_synthetic_unverified
+"Tuần nào cũng có một bài quiz nhỏ, không khó cũng không dễ",neutral,curriculum,llm_synthetic_unverified
+"Khối lượng assignment vừa phải, nhưng đề đôi khi hơi mơ hồ",neutral,curriculum,llm_synthetic_unverified
+"Phòng học máy lạnh vừa phải, ghế bình thường, không có gì để phàn nàn",neutral,facility,llm_synthetic_unverified
+"Căn tin đông giờ trưa, nhưng đồ ăn thì cũng okay",neutral,facility,llm_synthetic_unverified
+"Thư viện mở đến 9 giờ tối, mình nghĩ nếu mở thêm đến 10 giờ thì tốt hơn",neutral,facility,llm_synthetic_unverified
+"Lớp học buổi sáng sớm, mình hơi buồn ngủ nhưng chấp nhận được",neutral,others,llm_synthetic_unverified
+"Cổng thông tin cập nhật điểm sau khoảng ba ngày, cũng không quá chậm",neutral,others,llm_synthetic_unverified
+"Nhóm project có bốn người, phân công khá đều, nhưng họp online thì hơi khó sắp xếp",neutral,others,llm_synthetic_unverified
+"Thầy chấm bài lâu quá, hai tháng rồi vẫn chưa có feedback gì cả",negative,lecturer,llm_synthetic_unverified
+"Cô giảng như đọc slide, nghe chán và không good chút nào",negative,lecturer,llm_synthetic_unverified
+"Giảng viên hay đổi yêu cầu deadline sát ngày nộp, tụi mình rất áp lực",negative,lecturer,llm_synthetic_unverified
+"Thầy ít tương tác, hỏi gì cũng bảo xem lại tài liệu trên LMS",negative,lecturer,llm_synthetic_unverified
+"Cô không giải thích tiêu chí chấm, đến lúc nhận điểm mới biết mình sai ở đâu, thật sự là poor communication",negative,lecturer,llm_synthetic_unverified
+"Nội dung môn quá nặng lý thuyết, gần như không có hands-on nên học rất khô",negative,curriculum,llm_synthetic_unverified
+"Kiến thức trong slide đã cũ, nhiều thư viện giờ không còn dùng nữa",negative,curriculum,llm_synthetic_unverified
+"Bài tập cuối kỳ quá khó so với những gì được dạy, không fair với tụi mình",negative,curriculum,llm_synthetic_unverified
+"Môn này trùng nội dung với môn năm ngoái, học lại mà thấy lãng phí thời gian",negative,curriculum,llm_synthetic_unverified
+"Ba bài assignment dồn vào cùng một tuần, không hợp lý chút nào",negative,curriculum,llm_synthetic_unverified
+"Máy tính phòng lab hay bị treo, đang làm lab thì mất hết file",negative,facility,llm_synthetic_unverified
+"Điều hòa phòng học hỏng mấy tuần rồi, ngồi học nóng không tập trung nổi",negative,facility,llm_synthetic_unverified
+"Wifi trong ký túc xá yếu, join meeting online mà cứ bị giật lag",negative,facility,llm_synthetic_unverified
+"Nhà vệ sinh tầng ba không clean, mong trường sớm xử lý",negative,facility,llm_synthetic_unverified
+"Lịch học bị đổi sát giờ mà không báo trước, nhiều bạn đến lớp mới biết",negative,others,llm_synthetic_unverified
+"Đăng ký môn học lúc mở cổng thì server bị crash, rớt hết môn mong muốn",negative,others,llm_synthetic_unverified
+"Lớp đông quá, sĩ số gần một trăm người nên không thể hỏi bài trực tiếp",negative,others,llm_synthetic_unverified
+"Phản hồi từ phòng đào tạo chậm, gửi ticket cả tuần mới có trả lời",negative,others,llm_synthetic_unverified

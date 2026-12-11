@@ -59,7 +59,7 @@ def test_generate_curated_candidates_and_augment_dataset():
         {"id": "te_0", "split": "test", "text_raw": "Phòng thực hành mới rất sạch", "sentiment": 2, "topic": 2},
     ]
     raw_df = add_text_labels(pd.DataFrame(raw_rows))
-    processed_rows, _ = preprocess_dataset(raw_df.to_dict("records"))
+    processed_rows = preprocess_dataset(raw_df.to_dict("records"))
     uit_df = pd.DataFrame(processed_rows)
 
     candidates = generate_curated_candidates(uit_df.loc[uit_df["split"] == "train"])

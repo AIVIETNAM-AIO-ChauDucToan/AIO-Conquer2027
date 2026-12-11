@@ -131,6 +131,6 @@ def test_load_student_feedback_interoperates_with_preprocess_dataset(tmp_path, m
     raw_file = tmp_path / "raw" / "uit_vsfc_raw.parquet"
     df = load_student_feedback(raw_file)
 
-    processed, _ = preprocess_dataset(df.to_dict("records"))
+    processed = preprocess_dataset(df.to_dict("records"))
     assert len(processed) == 4
     assert {row["split"] for row in processed} == {"train", "validation", "test"}

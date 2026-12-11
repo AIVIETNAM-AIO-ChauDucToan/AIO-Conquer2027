@@ -35,7 +35,7 @@ def prepare_datasets(
     elif not {"sentiment_label", "topic_label", "origin"}.issubset(raw_df.columns):
         raw_df = add_text_labels(raw_df)
 
-    processed_rows, _ = preprocess_dataset(raw_df.to_dict("records"))
+    processed_rows = preprocess_dataset(raw_df.to_dict("records"))
     uit_vsfc_df = pd.DataFrame(processed_rows)
     uit_vsfc_df["is_codeswitch_aug"] = 0
 

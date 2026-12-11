@@ -7,6 +7,7 @@
   - Train sentences that look identical after tokenizing but have different labels are all dropped.
   - The longest 0.1% of train sentences are cut only when there are at least 1,000 of them.
   - `pilot_unverified` rows never remove real rows. Pilot rows that repeat a real row are dropped.
+  - `tests/test_parity.py` checks 300 sentences exported by [`notebooks/pipeline.ipynb`](../notebooks/README.md#preprocessing-shared-with-the-app) (`tests/data/preprocessing_parity.csv`) so `preprocess_text` stays identical to `notebooks/feedback_text.py`.
 - `src/ai/augmentation.py` performs in-place Vietnamese–English code-switching augmentation on training rows and prevents leakage into evaluation splits.
 - `src/ai/models.py` registers `scikit-learn` pipelines (`tfidf_linear_svc`, `bow_linear_svc`, `tfidf_logreg`, `bow_logreg`, `tfidf_naive_bayes`, `bow_naive_bayes`, `tfidf_random_forest`, `lsa_logreg`, `lsa_linear_svc`, `ensemble_soft`).
 - `src/ai/training.py` trains 4 `.joblib` artifacts per model bundle (`uit_vsfc` and `augmented` x `sentiment` and `topic`) in parallel via `joblib.Parallel`, with optional 5-fold `StratifiedGroupKFold` CV (`--run-cv`).
