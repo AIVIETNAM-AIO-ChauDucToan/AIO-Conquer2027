@@ -1,14 +1,18 @@
 from collections import Counter
-from datetime import timedelta
+from datetime import datetime, timedelta
 from html import escape
 import re
 import unicodedata
 
 import streamlit as st
 
-from app.admin_filters import record_date
+from app.admin_filters import PERIODS, record_date
+from app.auth_client import ApiError, SessionExpired
 from app.navigation import FEEDBACK_DETAIL
 from app.review_data import TOPIC_LABELS, UNLABELED, module_label
+from app.session_ui import api_request
+
+TOPIC_API_VALUES = {label: key for key, label in TOPIC_LABELS.items()}
 
 KEYWORDS = ("deadline", "bài tập", "khó hiểu", "project", "thời gian")
 SCORES = {
@@ -65,7 +69,63 @@ def negative_trend(rows, unit):
             [round(100 * negatives[date] / totals[date], 1) for date in periods])
 
 
-def dashboard(rows, go):
+def _dashboard_filter_params(filters, *, include_query=False):
+    if not filters:
+        return {}
+    params = {}
+    scope = filters.get("scope")
+    if scope and scope != "Tất cả":
+        params["module_type"] = scope
+    topic = filters.get("topic")
+    if topic in TOPIC_API_VALUES:
+        params["topic"] = TOPIC_API_VALUES[topic]
+    days = PERIODS.get(filters.get("period"))
+    if days is not None:
+        params["days"] = days
+    if include_query and (query := (filters.get("query") or "").strip()):
+        params["query"] = query
+    return params
+
+
+def _fetch_top_keywords(rows, filters, limit=5):
+    params = {"limit": limit, "sentiment": "negative", **_dashboard_filter_params(filters)}
+    try:
+        items = api_request("GET", "/admin/keywords/top", params=params, timeout=15)
+    except SessionExpired:
+        st.rerun()
+    except ApiError:
+        return negative_keywords(rows)
+    return [(item["term"], int(item["review_count"])) for item in items]
+
+
+def _fetch_urgent_rows(rows, filters, limit=5):
+    if filters and filters.get("sentiment") in ("Positive", "Neutral"):
+        return []
+    params = {"limit": limit, **_dashboard_filter_params(filters, include_query=True)}
+    try:
+        items = api_request("GET", "/admin/reviews/urgent", params=params, timeout=15)
+    except SessionExpired:
+        st.rerun()
+    except ApiError:
+        local = [r for r in rows if r[4] == "Negative"]
+        local.sort(key=lambda r: (r[5] is None, float(r[5]) if r[5] is not None else 0.0))
+        return local[:limit]
+    return [
+        [
+            f"#{item['id']}",
+            datetime.fromisoformat(item["timestamp"]).strftime("%d/%m/%Y %H:%M"),
+            item["module_type"],
+            item["review_text"],
+            "Negative",
+            item.get("sentiment_score"),
+            TOPIC_LABELS.get(item["topic"], ""),
+            0,
+        ]
+        for item in items
+    ]
+
+
+def dashboard(rows, go, filters=None):
     counts = [sum(r[4] == name for r in rows) for name in SENTIMENTS]
     total = len(rows)
     pct = lambda n: f"{100 * n / total:.0f}%" if total else "0%"
@@ -147,7 +207,7 @@ def dashboard(rows, go):
                 on_click=go,
                 args=(FEEDBACK_DETAIL,),
             )
-        keywords = negative_keywords(rows)
+        keywords = _fetch_top_keywords(rows, filters, limit=5)
         with st.container(key="keyword_list"):
             if not keywords:
                 st.caption("Không có từ khoá trong feedback negative.")
@@ -160,10 +220,10 @@ def dashboard(rows, go):
             with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center", key="urgent_header"):
                 with st.container(width="content", gap=None):
                     st.subheader(":red[:material/error:] Cần xử lý gấp")
-                    st.caption("Feedback có nhãn Negative mới nhất")
+                    st.caption("Feedback Negative có điểm cảm xúc thấp nhất")
                 st.button("Xem tất cả", type="tertiary", icon=":material/arrow_forward:",
                           icon_position="right", on_click=open_urgent, args=(go,))
-            urgent = [r for r in rows if r[4] == "Negative"][:5]
+            urgent = _fetch_urgent_rows(rows, filters, limit=5)
             if not urgent:
                 st.caption("Không có feedback negative trong kỳ này.")
             for r in urgent:
@@ -171,7 +231,7 @@ def dashboard(rows, go):
                     f'<span class="urgent-topic" data-topic="{escape(topic)}">{escape(topic)}</span>'
                     for topic in r[6].split(", ") if topic
                 )
-                score = "—" if r[5] is None else str(r[5]).replace("-", "−")
+                score = "—" if r[5] is None else f"{float(r[5]):+.2f}".replace("-", "−")
                 with st.container(horizontal=True, vertical_alignment="center", key="urgent_row_" + r[0]):
                     st.html(f'<div class="urgent-fields"><b>{escape(r[0])}</b><span class="urgent-module">{escape(module_label(r[2]))}</span>'
                             f'<span class="urgent-preview">{escape(r[3])}</span><span>{topics}</span>'

@@ -8,3 +8,5 @@
 .env
 dataset
 notebooks
+ai/data
+ai/artifacts

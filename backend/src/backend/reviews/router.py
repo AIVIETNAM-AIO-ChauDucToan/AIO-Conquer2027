@@ -1,20 +1,44 @@
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Request
+from fastapi import APIRouter, Body, Depends, Header, Query, Request
 
 from backend.auth.dependencies import require_admin, require_user
 from backend.auth.schemas import UserPublic
 from backend.core.db import AsyncSession, get_session
+from backend.core.enums import SentimentLabel, TopicLabel
 from backend.core.exceptions import AppError
 from backend.core.schemas import ApiResponse, ErrorDetail, ErrorResponse
-from backend.core.status_codes import AuthStatus, SystemStatus
+from backend.core.status_codes import AiStatus, AuthStatus, SystemStatus
+from backend.reviews.ai_client import AiClient
+from backend.reviews.analysis import (
+    analyze_review_by_id,
+    analyze_single_review,
+    analyze_unanalyzed_reviews,
+)
 from backend.reviews.imports import confirm_import, validate_import
 from backend.reviews.models import Review
 from backend.reviews.modules import ReviewModule
-from backend.reviews.repository import SqlAlchemyReviewRepository
-from backend.reviews.schemas import MAX_ID, ImportPreview, ImportResult, ReviewCreate, ReviewPublic
+from backend.reviews.repository import SqlAlchemyKeywordRepository, SqlAlchemyReviewRepository
+from backend.reviews.schemas import (
+    MAX_ID,
+    AiKeyword,
+    AiModelInfo,
+    AiPrewarmRequest,
+    AnalyzeBatchRequest,
+    AnalyzeBatchResult,
+    AnalyzeReviewRequest,
+    AnalyzeReviewResult,
+    ImportPreview,
+    ImportResult,
+    ReviewAnalysisDetail,
+    ReviewCreate,
+    ReviewLabelsUpdate,
+    ReviewPublic,
+    TopKeyword,
+    UrgentReviewPublic,
+)
 
 PROTECTED_ERRORS = {
     AuthStatus.INVALID_TOKEN.http_status: {"model": ErrorResponse},
@@ -25,6 +49,11 @@ VALIDATION_ERRORS = {SystemStatus.VALIDATION_ERROR.http_status: {"model": ErrorR
 CSV_ERRORS = {
     **VALIDATION_ERRORS,
     SystemStatus.UNSUPPORTED_MEDIA_TYPE.http_status: {"model": ErrorResponse},
+}
+AI_ERRORS = {
+    AiStatus.MODEL_NOT_FOUND.http_status: {"model": ErrorResponse},
+    AiStatus.MODEL_SLEEPING.http_status: {"model": ErrorResponse},
+    AiStatus.SERVICE_UNAVAILABLE.http_status: {"model": ErrorResponse},
 }
 CSV_BODY = {
     "requestBody": {
@@ -58,6 +87,16 @@ def get_review_repository(
     return SqlAlchemyReviewRepository(session)
 
 
+def get_keyword_repository(
+    session: AsyncSession = Depends(get_session, scope="function"),
+) -> SqlAlchemyKeywordRepository:
+    return SqlAlchemyKeywordRepository(session)
+
+
+def get_ai_client(request: Request) -> AiClient:
+    return getattr(request.app.state, "ai_client", None) or AiClient.from_env()
+
+
 async def csv_content(request: Request) -> bytes:
     media_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
     if media_type != "text/csv":
@@ -88,11 +127,19 @@ def parse_import_default_timestamp(value: str | None) -> datetime | None:
 @router.post("", status_code=201, responses=VALIDATION_ERRORS)
 async def create_review(
     body: ReviewCreate,
+    request: Request,
     user: UserPublic = Depends(require_user),
     reviews: SqlAlchemyReviewRepository = Depends(get_review_repository),
+    ai_client: AiClient = Depends(get_ai_client),
 ) -> ApiResponse[ReviewPublic]:
     review = await reviews.save(
         Review(user_id=user.id, content=body.review_text, module_type=body.module_type)
+    )
+    review = await analyze_single_review(
+        review,
+        reviews,
+        ai_client,
+        active_model=getattr(request.app.state, "active_ai_model", None),
     )
     return ApiResponse.from_status(
         SystemStatus.CREATED, ReviewPublic.from_entity(review, user.username)
@@ -120,6 +167,14 @@ async def delete_review(
         raise AppError(SystemStatus.NOT_FOUND)
 
 
+def _since_days(days: int | None) -> datetime | None:
+    if days is None:
+        return None
+    return datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(
+        days=days - 1
+    )
+
+
 @admin_router.get("/reviews", responses=VALIDATION_ERRORS)
 async def admin_reviews(
     module_type: ReviewModule | None = None,
@@ -128,6 +183,115 @@ async def admin_reviews(
     rows = await reviews.list_active(module_type=module_type)
     return ApiResponse.from_status(
         SystemStatus.OK, [ReviewPublic.from_entity(review, username) for review, username in rows]
+    )
+
+
+@admin_router.get("/reviews/urgent", responses=VALIDATION_ERRORS)
+async def admin_urgent_reviews(
+    limit: int = Query(default=5, ge=1, le=50),
+    module_type: ReviewModule | None = None,
+    topic: TopicLabel | None = None,
+    days: int | None = Query(default=None, ge=1, le=3650),
+    query: str | None = None,
+    reviews: SqlAlchemyReviewRepository = Depends(get_review_repository),
+) -> ApiResponse[list[UrgentReviewPublic]]:
+    rows = await reviews.list_urgent(
+        limit=limit,
+        module_type=module_type,
+        topic=topic.value if topic else None,
+        since=_since_days(days),
+        query=query.strip() if query else None,
+    )
+    return ApiResponse.from_status(
+        SystemStatus.OK,
+        [UrgentReviewPublic.from_entity(review, username) for review, username in rows],
+    )
+
+
+@admin_router.get("/keywords/top", responses=VALIDATION_ERRORS)
+async def admin_top_keywords(
+    limit: int = Query(default=5, ge=1, le=50),
+    sentiment: SentimentLabel | None = None,
+    module_type: ReviewModule | None = None,
+    topic: TopicLabel | None = None,
+    days: int | None = Query(default=None, ge=1, le=3650),
+    keyword_repo: SqlAlchemyKeywordRepository = Depends(get_keyword_repository),
+) -> ApiResponse[list[TopKeyword]]:
+    rows = await keyword_repo.top_keywords(
+        limit=limit,
+        sentiment=sentiment.value if sentiment else None,
+        module_type=module_type,
+        topic=topic.value if topic else None,
+        since=_since_days(days),
+    )
+    return ApiResponse.from_status(
+        SystemStatus.OK,
+        [
+            TopKeyword(
+                term=row["term"],
+                review_count=row["review_count"],
+                total_weight=float(row["total_weight"]),
+            )
+            for row in rows
+        ],
+    )
+
+
+@admin_router.patch(
+    "/reviews/{review_id}",
+    responses={
+        **VALIDATION_ERRORS,
+        SystemStatus.NOT_FOUND.http_status: {"model": ErrorResponse},
+    },
+)
+async def update_review_labels(
+    review_id: int,
+    body: ReviewLabelsUpdate,
+    reviews: SqlAlchemyReviewRepository = Depends(get_review_repository),
+) -> ApiResponse[ReviewPublic]:
+    if not 0 < review_id <= MAX_ID:
+        raise AppError(SystemStatus.NOT_FOUND)
+    updated = await reviews.update_labels(
+        review_id,
+        topic=body.topic.value,
+        sentiment=body.sentiment.value,
+    )
+    if updated is None:
+        raise AppError(SystemStatus.NOT_FOUND)
+    pair = await reviews.get_active_with_username(review_id)
+    if pair is None:
+        raise AppError(SystemStatus.NOT_FOUND)
+    review, username = pair
+    return ApiResponse.from_status(SystemStatus.OK, ReviewPublic.from_entity(review, username))
+
+
+@admin_router.get(
+    "/reviews/{review_id}/analysis",
+    responses={SystemStatus.NOT_FOUND.http_status: {"model": ErrorResponse}},
+)
+async def get_review_analysis(
+    review_id: int,
+    reviews: SqlAlchemyReviewRepository = Depends(get_review_repository),
+    keyword_repo: SqlAlchemyKeywordRepository = Depends(get_keyword_repository),
+) -> ApiResponse[ReviewAnalysisDetail]:
+    if not 0 < review_id <= MAX_ID:
+        raise AppError(SystemStatus.NOT_FOUND)
+    review = await reviews.get_by_id(review_id)
+    if review is None:
+        raise AppError(SystemStatus.NOT_FOUND)
+    keywords = await keyword_repo.list_for_review(review_id)
+    return ApiResponse.from_status(
+        SystemStatus.OK,
+        ReviewAnalysisDetail(
+            review_id=review.id,
+            topic=review.topic,
+            sentiment=review.sentiment,
+            sentiment_score=(
+                float(review.sentiment_score) if review.sentiment_score is not None else None
+            ),
+            model_version=review.model_version,
+            keywords=[AiKeyword(term=k.term, weight=float(k.weight)) for k in keywords],
+        ),
     )
 
 
@@ -149,9 +313,11 @@ async def preview(
     openapi_extra=CSV_BODY,
 )
 async def confirm(
+    request: Request,
     content: bytes = Depends(csv_content),
     admin: UserPublic = Depends(require_admin),
     reviews: SqlAlchemyReviewRepository = Depends(get_review_repository),
+    ai_client: AiClient = Depends(get_ai_client),
     idempotency_key: UUID | None = Header(default=None, alias="Idempotency-Key"),
     default_timestamp: str | None = Header(
         default=None,
@@ -165,5 +331,107 @@ async def confirm(
         admin_id=admin.id,
         idempotency_key=idempotency_key,
         default_timestamp=parse_import_default_timestamp(default_timestamp),
+        ai_client=ai_client,
+        active_model=getattr(request.app.state, "active_ai_model", None),
     )
     return ApiResponse.from_status(SystemStatus.OK, result)
+
+
+@admin_router.post(
+    "/reviews/analyze",
+    responses={**VALIDATION_ERRORS, **AI_ERRORS},
+)
+async def analyze_reviews_batch(
+    request: Request,
+    body: AnalyzeBatchRequest = Body(default_factory=AnalyzeBatchRequest),
+    reviews: SqlAlchemyReviewRepository = Depends(get_review_repository),
+    ai_client: AiClient = Depends(get_ai_client),
+) -> ApiResponse[AnalyzeBatchResult]:
+    result = await analyze_unanalyzed_reviews(
+        body,
+        reviews,
+        ai_client,
+        active_model=getattr(request.app.state, "active_ai_model", None),
+    )
+    return ApiResponse.from_status(SystemStatus.OK, result)
+
+
+@admin_router.post(
+    "/reviews/{review_id}/analyze",
+    responses={
+        **VALIDATION_ERRORS,
+        **AI_ERRORS,
+        SystemStatus.NOT_FOUND.http_status: {"model": ErrorResponse},
+    },
+)
+async def analyze_single_admin_review(
+    review_id: int,
+    request: Request,
+    body: AnalyzeReviewRequest = Body(default_factory=AnalyzeReviewRequest),
+    reviews: SqlAlchemyReviewRepository = Depends(get_review_repository),
+    ai_client: AiClient = Depends(get_ai_client),
+) -> ApiResponse[AnalyzeReviewResult]:
+    result = await analyze_review_by_id(
+        review_id,
+        body,
+        reviews,
+        ai_client,
+        active_model=getattr(request.app.state, "active_ai_model", None),
+    )
+    return ApiResponse.from_status(SystemStatus.OK, result)
+
+
+@admin_router.get("/ai/models", responses=AI_ERRORS)
+async def list_ai_models(
+    request: Request,
+    ai_client: AiClient = Depends(get_ai_client),
+) -> ApiResponse[list[AiModelInfo]]:
+    active_model = getattr(request.app.state, "active_ai_model", None)
+    models = await ai_client.list_models()
+    annotated = [
+        model.model_copy(update={"is_active": model.model_name == active_model}) for model in models
+    ]
+    return ApiResponse.from_status(SystemStatus.OK, annotated)
+
+
+@admin_router.get("/ai/models/{model_name}", responses=AI_ERRORS)
+async def get_ai_model(
+    model_name: str,
+    request: Request,
+    ai_client: AiClient = Depends(get_ai_client),
+) -> ApiResponse[AiModelInfo]:
+    active_model = getattr(request.app.state, "active_ai_model", None)
+    info = await ai_client.get_model(model_name)
+    return ApiResponse.from_status(
+        SystemStatus.OK,
+        info.model_copy(update={"is_active": info.model_name == active_model}),
+    )
+
+
+@admin_router.post("/ai/prewarm", responses={**VALIDATION_ERRORS, **AI_ERRORS})
+async def prewarm_ai_model(
+    body: AiPrewarmRequest,
+    request: Request,
+    ai_client: AiClient = Depends(get_ai_client),
+) -> ApiResponse[AiModelInfo]:
+    info = await ai_client.prewarm(body.model_name)
+    request.app.state.active_ai_model = info.model_name
+    return ApiResponse.from_status(
+        SystemStatus.OK,
+        info.model_copy(update={"is_active": True}),
+    )
+
+
+@admin_router.delete("/ai/models/{model_name}", responses=AI_ERRORS)
+async def unload_ai_model(
+    model_name: str,
+    request: Request,
+    ai_client: AiClient = Depends(get_ai_client),
+) -> ApiResponse[AiModelInfo]:
+    info = await ai_client.unload(model_name)
+    if getattr(request.app.state, "active_ai_model", None) == info.model_name:
+        request.app.state.active_ai_model = None
+    return ApiResponse.from_status(
+        SystemStatus.OK,
+        info.model_copy(update={"is_active": False}),
+    )

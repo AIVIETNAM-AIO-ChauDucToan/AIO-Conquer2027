@@ -9,10 +9,27 @@ from app.browser_session import BrowserSessions
 from test_auth_client import response, tokens
 
 
-def review(review_id, text, *, user_id=1, timestamp="2026-01-01T10:00:00Z", scope="M01", sentiment=None, topic=None):
+def review(
+    review_id,
+    text,
+    *,
+    user_id=1,
+    timestamp="2026-01-01T10:00:00Z",
+    scope="M01",
+    sentiment=None,
+    topic=None,
+    sentiment_score=None,
+):
     return {
-        "id": review_id, "user_id": user_id, "username": "Test Student", "review_text": text,
-        "module_type": scope, "timestamp": timestamp, "sentiment": sentiment, "topic": topic,
+        "id": review_id,
+        "user_id": user_id,
+        "username": "Test Student",
+        "review_text": text,
+        "module_type": scope,
+        "timestamp": timestamp,
+        "sentiment": sentiment,
+        "topic": topic,
+        "sentiment_score": sentiment_score,
     }
 
 
@@ -39,6 +56,45 @@ class FixtureApi:
         if url.endswith("/admin/reviews"):
             module = kwargs["params"].get("module_type")
             return response(data=[row for row in self.rows if module in (None, row["module_type"])])
+        if method == "GET" and url.endswith("/admin/reviews/urgent"):
+            params = kwargs.get("params") or {}
+            module = params.get("module_type")
+            topic = params.get("topic")
+            query = (params.get("query") or "").casefold()
+            limit = int(params.get("limit", 5))
+            urgent = [
+                row
+                for row in self.rows
+                if row["sentiment"] == "negative"
+                and module in (None, row["module_type"])
+                and topic in (None, row["topic"])
+                and query in row["review_text"].casefold()
+            ]
+            urgent.sort(
+                key=lambda r: (
+                    r.get("sentiment_score") is None,
+                    r.get("sentiment_score") if r.get("sentiment_score") is not None else 0.0,
+                    -r["id"],
+                )
+            )
+            return response(data=urgent[:limit])
+        if method == "GET" and url.endswith("/admin/keywords/top"):
+            return response(data=[])
+        if method == "GET" and url.endswith("/admin/ai/models"):
+            return response(data=[])
+        if method == "GET" and "/admin/reviews/" in url and url.endswith("/analysis"):
+            review_id = int(url.rsplit("/", 2)[-2])
+            row = next((r for r in self.rows if r["id"] == review_id), None)
+            return response(
+                data={
+                    "review_id": review_id,
+                    "topic": row["topic"] if row else None,
+                    "sentiment": row["sentiment"] if row else None,
+                    "sentiment_score": None,
+                    "model_version": None,
+                    "keywords": [],
+                }
+            )
         if url.endswith("/reviews/me"):
             return response(data=[row for row in self.rows if row["user_id"] == self.account["id"]])
         if method == "POST" and url.endswith("/reviews"):

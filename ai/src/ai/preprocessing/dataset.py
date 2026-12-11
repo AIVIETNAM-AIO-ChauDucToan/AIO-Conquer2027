@@ -5,7 +5,7 @@ import numpy as np
 
 from ai.preprocessing.cleaning import clean_sentence
 from ai.preprocessing.stopwords import remove_stopwords
-from ai.preprocessing.tokenizing import learn_vietnamese_words, tokenize
+from ai.preprocessing.tokenizing import tokenize
 
 TEXT_KEYS = ("text_train", "text_processed", "text_processed_nostop")
 EVAL_SPLITS = {"validation", "test"}
@@ -166,7 +166,6 @@ def preprocess_dataset(rows):
 
     # empty rows go first, so they don't affect the filters below
     rows = filter_train_rows(drop_empty_rows(rows))
-    vi_words = learn_vietnamese_words(r["text_train"] for r in rows if r["split"] == "train")
 
     rows = remove_train_overlaps(remove_label_conflicts(rows))
-    return remove_pilot_overlaps(rows), vi_words
+    return remove_pilot_overlaps(rows)

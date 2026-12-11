@@ -7,10 +7,11 @@ import httpx
 
 
 class ApiError(Exception):
-    def __init__(self, message, status=None, details=()):
+    def __init__(self, message, status=None, details=(), code=None):
         super().__init__(message)
         self.status = status
         self.details = details
+        self.code = code
 
 
 class SignInError(ApiError):
@@ -46,8 +47,9 @@ class SessionExpired(ApiError):
 
 def _request(method, path, **kwargs):
     base_url = os.getenv("API_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
+    timeout = kwargs.pop("timeout", 10)
     try:
-        return httpx.request(method, f"{base_url}{path}", timeout=10, **kwargs)
+        return httpx.request(method, f"{base_url}{path}", timeout=timeout, **kwargs)
     except httpx.RequestError as exc:
         raise ApiError("Không thể kết nối với dịch vụ. Vui lòng thử lại sau.") from exc
 
@@ -61,11 +63,17 @@ def _response_data(response):
         payload = {}
     if response.is_success and isinstance(payload, dict) and "data" in payload:
         return payload["data"]
+    code = payload.get("code") if isinstance(payload, dict) else None
     if response.status_code < 500 and isinstance(payload, dict):
         details = payload.get("errors", [])
         if isinstance(details, list) and details:
-            raise ApiError("Dữ liệu không hợp lệ. Vui lòng kiểm tra và thử lại.", response.status_code, details)
-    raise ApiError("Không thể hoàn tất yêu cầu. Vui lòng thử lại.", response.status_code)
+            raise ApiError(
+                "Dữ liệu không hợp lệ. Vui lòng kiểm tra và thử lại.",
+                response.status_code,
+                details,
+                code=code,
+            )
+    raise ApiError("Không thể hoàn tất yêu cầu. Vui lòng thử lại.", response.status_code, code=code)
 
 
 @dataclass

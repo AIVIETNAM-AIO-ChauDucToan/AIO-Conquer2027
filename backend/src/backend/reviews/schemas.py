@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
+from typing import Literal
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 
 from backend.core.enums import SentimentLabel, TopicLabel
 from backend.core.schemas import BaseRequest, BaseResponse
@@ -8,6 +9,10 @@ from backend.reviews.models import Review
 from backend.reviews.modules import ReviewModule
 
 MAX_ID = 2**63 - 1
+AiDatasetVariant = Literal["augmented", "uit_vsfc"]
+AiModelStatus = Literal["sleep", "pre-warm"]
+AiTaskName = Literal["sentiment", "topic"]
+AiArtifactFormat = Literal["joblib", "torch"]
 
 
 def as_utc(value: datetime) -> datetime:
@@ -71,3 +76,116 @@ class ImportResult(BaseResponse):
     count: int
     module_counts: dict[ReviewModule, int]
     unanalyzed_count: int
+
+
+class AiKeyword(BaseResponse):
+    term: str
+    weight: float
+
+
+class AiModelInfo(BaseResponse):
+    model_name: str
+    status: AiModelStatus
+    device: str | None = None
+    artifact_format: AiArtifactFormat = "joblib"
+    variants: list[AiDatasetVariant]
+    tasks: list[AiTaskName]
+    model_version: str | None = None
+    description: str = ""
+    metrics: dict[str, dict[str, dict[str, float]]] | None = None
+    pilot_metrics: dict[str, dict[str, dict[str, float]]] | None = None
+    is_active: bool = False
+
+
+class AiPrewarmRequest(BaseRequest):
+    model_name: str = Field(min_length=1, max_length=64)
+
+
+class AiPredictionResult(BaseResponse):
+    model_name: str
+    variant: AiDatasetVariant
+    model_version: str = Field(max_length=50)
+    topic: TopicLabel
+    sentiment: SentimentLabel
+    sentiment_score: float = Field(ge=-1.0, le=1.0)
+    sentiment_probabilities: dict[SentimentLabel, float]
+    topic_probabilities: dict[TopicLabel, float]
+    keywords: list[AiKeyword]
+
+
+class ReviewLabelsUpdate(BaseRequest):
+    sentiment: SentimentLabel
+    topic: TopicLabel
+
+
+class ReviewAnalysisDetail(BaseResponse):
+    review_id: int
+    topic: TopicLabel | None
+    sentiment: SentimentLabel | None
+    sentiment_score: float | None
+    model_version: str | None
+    keywords: list[AiKeyword]
+
+
+class TopKeyword(BaseResponse):
+    term: str
+    review_count: int
+    total_weight: float
+
+
+class UrgentReviewPublic(ReviewPublic):
+    sentiment_score: float | None = None
+    model_version: str | None = None
+
+    @classmethod
+    def from_entity(cls, review: Review, username: str) -> UrgentReviewPublic:
+        base = ReviewPublic.from_entity(review, username)
+        return cls(
+            **base.model_dump(),
+            sentiment_score=(
+                float(review.sentiment_score) if review.sentiment_score is not None else None
+            ),
+            model_version=review.model_version,
+        )
+
+
+class AnalyzeReviewRequest(BaseRequest):
+    model_name: str | None = None
+    variant: AiDatasetVariant = "augmented"
+    top_k_keywords: int = Field(default=5, ge=0, le=20)
+
+
+class AnalyzeReviewResult(BaseResponse):
+    review_id: int
+    model_name: str
+    variant: AiDatasetVariant
+    model_version: str
+    topic: TopicLabel
+    sentiment: SentimentLabel
+    sentiment_score: float
+    sentiment_probabilities: dict[SentimentLabel, float]
+    topic_probabilities: dict[TopicLabel, float]
+    keywords: list[AiKeyword]
+
+
+class AnalyzeBatchRequest(BaseRequest):
+    model_name: str | None = None
+    variant: AiDatasetVariant = "augmented"
+    limit: int = Field(default=100, ge=1, le=500)
+    review_ids: list[int] | None = Field(default=None, min_length=1, max_length=500)
+    top_k_keywords: int = Field(default=5, ge=0, le=20)
+
+    @field_validator("review_ids")
+    @classmethod
+    def validate_review_ids(cls, values: list[int] | None) -> list[int] | None:
+        if values is not None and any(not 0 < review_id <= MAX_ID for review_id in values):
+            raise ValueError("Each review_id must be a positive 64-bit integer")
+        return values
+
+
+class AnalyzeBatchResult(BaseResponse):
+    model_name: str | None
+    variant: AiDatasetVariant
+    model_version: str | None
+    analyzed_count: int
+    remaining_unanalyzed: int

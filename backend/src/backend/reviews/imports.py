@@ -1,18 +1,36 @@
 import csv
+import logging
 from collections import Counter
 from datetime import UTC, datetime
 from hashlib import sha256
 from io import StringIO
+from itertools import batched
 from uuid import UUID
 
 from backend.core.exceptions import AppError
 from backend.core.schemas import ErrorDetail
 from backend.core.status_codes import SystemStatus
+from backend.reviews.ai_client import AiClient
+from backend.reviews.analysis import (
+    default_ai_variant,
+    format_sentiment_score,
+    prepare_keywords,
+    resolve_model_name,
+)
 from backend.reviews.modules import ReviewModule
 from backend.reviews.repository import SqlAlchemyReviewRepository
-from backend.reviews.schemas import MAX_ID, ImportResult, ImportRow, as_utc, valid_review_text
+from backend.reviews.schemas import (
+    MAX_ID,
+    AiPredictionResult,
+    ImportResult,
+    ImportRow,
+    as_utc,
+    valid_review_text,
+)
 
 REQUIRED_HEADERS = ("user_id", "review_text", "module_type", "timestamp")
+IMPORT_AI_BATCH_SIZE = 200
+logger = logging.getLogger(__name__)
 
 
 def _invalid_csv(errors: list[ErrorDetail]) -> AppError:
@@ -130,25 +148,88 @@ async def validate_import(
 
 
 async def _save_import(
-    content: bytes, reviews: SqlAlchemyReviewRepository, default_timestamp: datetime | None
+    content: bytes,
+    reviews: SqlAlchemyReviewRepository,
+    default_timestamp: datetime | None,
+    *,
+    ai_client: AiClient | None = None,
+    active_model: str | None = None,
 ) -> ImportResult:
     rows = await validate_import(content, reviews, confirm=True)
     fallback_timestamp = default_timestamp or datetime.now(UTC)
-    await reviews.insert_bulk(
-        [
-            {
-                "user_id": row.user_id,
-                "content": row.review_text,
-                "module_type": row.module_type,
-                "created_at": row.timestamp or fallback_timestamp,
-            }
-            for row in rows
-        ]
+    model_name = (
+        resolve_model_name(None, active_model)
+        if ai_client is not None and ai_client.is_configured
+        else None
     )
+    predictions_by_index: dict[int, AiPredictionResult] = {}
+    if model_name is not None:
+        variant = default_ai_variant()
+        offset = 0
+        for chunk in batched(rows, IMPORT_AI_BATCH_SIZE, strict=False):
+            chunk_rows = list(chunk)
+            try:
+                predictions = await ai_client.predict_batch(
+                    model_name,
+                    [row.review_text for row in chunk_rows],
+                    variant=variant,
+                )
+            except AppError as exc:
+                logger.warning(
+                    "Skipping AI analysis during CSV import (%s): %s",
+                    exc.status.code,
+                    exc.message,
+                )
+                break
+            for idx, pred in enumerate(predictions, start=offset):
+                predictions_by_index[idx] = pred
+            offset += len(chunk_rows)
+
+    row_dicts: list[dict[str, object]] = []
+    has_predictions = bool(predictions_by_index)
+    for idx, row in enumerate(rows):
+        item: dict[str, object] = {
+            "user_id": row.user_id,
+            "content": row.review_text,
+            "module_type": row.module_type,
+            "created_at": row.timestamp or fallback_timestamp,
+        }
+        if has_predictions:
+            pred = predictions_by_index.get(idx)
+            if pred is not None:
+                item.update(
+                    {
+                        "topic": pred.topic.value,
+                        "sentiment": pred.sentiment.value,
+                        "sentiment_score": format_sentiment_score(pred.sentiment_score),
+                        "model_version": pred.model_version[:50],
+                    }
+                )
+            else:
+                item.update(
+                    {
+                        "topic": None,
+                        "sentiment": None,
+                        "sentiment_score": None,
+                        "model_version": None,
+                    }
+                )
+        row_dicts.append(item)
+
+    inserted_ids = await reviews.insert_bulk(row_dicts) or []
+    if has_predictions and len(inserted_ids) == len(rows):
+        keyword_rows = [
+            {"review_id": review_id, "term": term, "weight": weight}
+            for idx, review_id in enumerate(inserted_ids)
+            if (pred := predictions_by_index.get(idx)) is not None
+            for term, weight in prepare_keywords(pred.keywords)
+        ]
+        await reviews.insert_keywords_bulk(keyword_rows)
+
     return ImportResult(
         count=len(rows),
         module_counts=dict(Counter(row.module_type for row in rows)),
-        unanalyzed_count=len(rows),
+        unanalyzed_count=len(rows) - len(predictions_by_index),
     )
 
 
@@ -159,9 +240,17 @@ async def confirm_import(
     admin_id: int,
     idempotency_key: UUID | None,
     default_timestamp: datetime | None,
+    ai_client: AiClient | None = None,
+    active_model: str | None = None,
 ) -> ImportResult:
     if idempotency_key is None:
-        return await _save_import(content, reviews, default_timestamp)
+        return await _save_import(
+            content,
+            reviews,
+            default_timestamp,
+            ai_client=ai_client,
+            active_model=active_model,
+        )
 
     request_hash = sha256()
     if default_timestamp is not None:
@@ -183,6 +272,12 @@ async def confirm_import(
             )
         return ImportResult.model_validate(previous.result)
 
-    result = await _save_import(content, reviews, default_timestamp)
+    result = await _save_import(
+        content,
+        reviews,
+        default_timestamp,
+        ai_client=ai_client,
+        active_model=active_model,
+    )
     receipt.result = result.model_dump(mode="json")
     return result
