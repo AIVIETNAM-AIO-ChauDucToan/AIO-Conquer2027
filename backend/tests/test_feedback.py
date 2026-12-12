@@ -14,6 +14,7 @@ from backend.core.enums import UserRole
 from backend.reviews.models import ImportReceipt, Review
 from backend.reviews.repository import SqlAlchemyReviewRepository
 
+from .review_helpers import save_prediction
 from .test_auth import bearer_headers, login
 
 PASSWORD = "feedback-test-password"
@@ -502,3 +503,49 @@ async def test_concurrent_keyed_confirmation(
         stored = (await session.scalars(select(Review))).one()
         assert stored.content == "First confirmation"
         assert await session.scalar(select(func.count()).select_from(ImportReceipt)) == 1
+
+
+async def test_manual_labels_win_in_own_and_admin_lists(client, api_database, identities):
+    _, owner = identities["owner"]
+    _, admin = identities["admin"]
+    created = await client.post(
+        "/reviews", headers=owner, json={"review_text": "Project feedback", "module_type": "M01"}
+    )
+    review_id = created.json()["data"]["id"]
+    detail_url = f"/admin/reviews/{review_id}/analysis"
+    empty = (await client.get(detail_url, headers=admin)).json()["data"]
+    assert empty == {
+        "review_id": review_id,
+        "sentiment": None,
+        "topic": None,
+        "sentiment_score": None,
+        "topic_score": None,
+        "model_name": None,
+        "model_version": None,
+        "keywords": [],
+    }
+
+    async with api_database.begin() as session:
+        await save_prediction(
+            SqlAlchemyReviewRepository(session),
+            review_id,
+            "lecturer",
+            "negative",
+            -0.9,
+            "v1",
+            [("old term", 0.8)],
+        )
+    patched = await client.patch(
+        f"/admin/reviews/{review_id}",
+        headers=admin,
+        json={"sentiment": "positive", "topic": "curriculum"},
+    )
+    assert patched.status_code == 200
+    assert (await client.get("/reviews/me", headers=owner)).json()["data"] == [
+        patched.json()["data"]
+    ]
+    assert (await client.get("/admin/reviews", headers=admin)).json()["data"] == [
+        patched.json()["data"]
+    ]
+    assert (await client.get("/admin/reviews/urgent", headers=admin)).json()["data"] == []
+    assert (await client.get("/admin/keywords/top", headers=admin)).json()["data"] == []

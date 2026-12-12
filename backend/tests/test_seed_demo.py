@@ -4,7 +4,7 @@ from sqlalchemy import select
 
 from backend.auth.models import User
 from backend.core.db import create_session_factory
-from backend.reviews.models import Review
+from backend.reviews.models import AnalysisSource, Review, ReviewAnalysis
 from backend.seed_demo import MEMBERS, read_split, seed_reviews
 
 
@@ -49,6 +49,11 @@ async def test_seed_rerun_preserves_review_and_member_accounts(postgres_engine):
         review = (await session.scalars(select(Review))).one()
         assert review.id == review_id
         assert review.user_id == owner_id
+        analysis = (await session.scalars(select(ReviewAnalysis))).one()
+        assert analysis.review_id == review_id
+        assert analysis.run_id is None
+        assert analysis.source == AnalysisSource.LEGACY
         for field, value in row.items():
-            assert getattr(review, field) == value
+            entity = analysis if field in {"topic", "sentiment"} else review
+            assert getattr(entity, field) == value
         assert dict((await session.execute(select(User.email, User.id))).all()) == member_ids

@@ -15,8 +15,9 @@ from backend.auth.repository import SqlAlchemyUserRepository
 from backend.auth.service import UserConflict, register_user
 from backend.core.db import AsyncSession, create_engine_from_url, create_session_factory
 from backend.core.enums import SentimentLabel, TopicLabel, UserRole
-from backend.reviews.models import Review
+from backend.reviews.models import AnalysisSource, Review, ReviewAnalysis
 from backend.reviews.modules import ReviewModule
+from backend.reviews.repository import SqlAlchemyReviewRepository
 
 SPLITS = {"train": 11255, "validation": 1583, "test": 3166}
 HEADERS = (
@@ -141,7 +142,17 @@ async def seed_reviews(
         dict(row, user_id=owner.id) for row in rows if row["seed_source_id"] not in existing
     ]
     if new_rows:
-        await session.execute(insert(Review), new_rows)
+        labels = [
+            {"sentiment": row.pop("sentiment"), "topic": row.pop("topic")} for row in new_rows
+        ]
+        ids = await SqlAlchemyReviewRepository(session).insert_bulk(new_rows)
+        await session.execute(
+            insert(ReviewAnalysis),
+            [
+                dict(label, review_id=review_id, source=AnalysisSource.LEGACY)
+                for review_id, label in zip(ids, labels, strict=True)
+            ],
+        )
     return member_count, len(new_rows)
 
 

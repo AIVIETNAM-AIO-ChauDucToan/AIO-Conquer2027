@@ -5,7 +5,7 @@ from pydantic import Field, field_validator
 
 from backend.core.enums import SentimentLabel, TopicLabel
 from backend.core.schemas import BaseRequest, BaseResponse
-from backend.reviews.models import Review
+from backend.reviews.models import ModelRun, Review, ReviewAnalysis
 from backend.reviews.modules import ReviewModule
 
 MAX_ID = 2**63 - 1
@@ -46,7 +46,9 @@ class ReviewPublic(BaseResponse):
     topic: TopicLabel | None
 
     @classmethod
-    def from_entity(cls, review: Review, username: str) -> ReviewPublic:
+    def from_entity(
+        cls, review: Review, username: str, analysis: ReviewAnalysis | None = None
+    ) -> ReviewPublic:
         return cls(
             id=review.id,
             user_id=review.user_id,
@@ -54,8 +56,8 @@ class ReviewPublic(BaseResponse):
             review_text=review.content,
             module_type=ReviewModule(review.module_type),
             timestamp=as_utc(review.created_at),
-            sentiment=review.sentiment,
-            topic=review.topic,
+            sentiment=analysis.sentiment if analysis else None,
+            topic=analysis.topic if analysis else None,
         )
 
 
@@ -102,12 +104,13 @@ class AiPrewarmRequest(BaseRequest):
 
 
 class AiPredictionResult(BaseResponse):
-    model_name: str
+    model_name: str = Field(min_length=1, max_length=100)
     variant: AiDatasetVariant
     model_version: str = Field(max_length=50)
     topic: TopicLabel
     sentiment: SentimentLabel
     sentiment_score: float = Field(ge=-1.0, le=1.0)
+    topic_score: float | None = Field(default=None, ge=0.0, le=1.0)
     sentiment_probabilities: dict[SentimentLabel, float]
     topic_probabilities: dict[TopicLabel, float]
     keywords: list[AiKeyword]
@@ -120,9 +123,12 @@ class ReviewLabelsUpdate(BaseRequest):
 
 class ReviewAnalysisDetail(BaseResponse):
     review_id: int
+    source: Literal["legacy"] | None = Field(default=None, exclude_if=lambda value: value is None)
     topic: TopicLabel | None
     sentiment: SentimentLabel | None
     sentiment_score: float | None
+    topic_score: float | None
+    model_name: str | None
     model_version: str | None
     keywords: list[AiKeyword]
 
@@ -138,14 +144,22 @@ class UrgentReviewPublic(ReviewPublic):
     model_version: str | None = None
 
     @classmethod
-    def from_entity(cls, review: Review, username: str) -> UrgentReviewPublic:
-        base = ReviewPublic.from_entity(review, username)
+    def from_entity(
+        cls,
+        review: Review,
+        username: str,
+        analysis: ReviewAnalysis | None = None,
+        run: ModelRun | None = None,
+    ) -> UrgentReviewPublic:
+        base = ReviewPublic.from_entity(review, username, analysis)
         return cls(
             **base.model_dump(),
             sentiment_score=(
-                float(review.sentiment_score) if review.sentiment_score is not None else None
+                float(analysis.sentiment_score)
+                if analysis is not None and analysis.sentiment_score is not None
+                else None
             ),
-            model_version=review.model_version,
+            model_version=run.model_version if run else None,
         )
 
 
@@ -163,6 +177,7 @@ class AnalyzeReviewResult(BaseResponse):
     topic: TopicLabel
     sentiment: SentimentLabel
     sentiment_score: float
+    topic_score: float | None
     sentiment_probabilities: dict[SentimentLabel, float]
     topic_probabilities: dict[TopicLabel, float]
     keywords: list[AiKeyword]

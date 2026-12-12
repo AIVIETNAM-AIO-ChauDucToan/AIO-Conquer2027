@@ -18,7 +18,7 @@ from backend.reviews.analysis import (
     analyze_unanalyzed_reviews,
 )
 from backend.reviews.imports import confirm_import, validate_import
-from backend.reviews.models import Review
+from backend.reviews.models import AnalysisSource, Review
 from backend.reviews.modules import ReviewModule
 from backend.reviews.repository import SqlAlchemyKeywordRepository, SqlAlchemyReviewRepository
 from backend.reviews.schemas import (
@@ -135,14 +135,14 @@ async def create_review(
     review = await reviews.save(
         Review(user_id=user.id, content=body.review_text, module_type=body.module_type)
     )
-    review = await analyze_single_review(
+    analysis = await analyze_single_review(
         review,
         reviews,
         ai_client,
         active_model=getattr(request.app.state, "active_ai_model", None),
     )
     return ApiResponse.from_status(
-        SystemStatus.CREATED, ReviewPublic.from_entity(review, user.username)
+        SystemStatus.CREATED, ReviewPublic.from_entity(review, user.username, analysis)
     )
 
 
@@ -153,7 +153,7 @@ async def own_reviews(
 ) -> ApiResponse[list[ReviewPublic]]:
     rows = await reviews.list_active(user_id=user.id)
     return ApiResponse.from_status(
-        SystemStatus.OK, [ReviewPublic.from_entity(review, username) for review, username in rows]
+        SystemStatus.OK, [ReviewPublic.from_entity(*row) for row in rows]
     )
 
 
@@ -182,7 +182,7 @@ async def admin_reviews(
 ) -> ApiResponse[list[ReviewPublic]]:
     rows = await reviews.list_active(module_type=module_type)
     return ApiResponse.from_status(
-        SystemStatus.OK, [ReviewPublic.from_entity(review, username) for review, username in rows]
+        SystemStatus.OK, [ReviewPublic.from_entity(*row) for row in rows]
     )
 
 
@@ -204,7 +204,7 @@ async def admin_urgent_reviews(
     )
     return ApiResponse.from_status(
         SystemStatus.OK,
-        [UrgentReviewPublic.from_entity(review, username) for review, username in rows],
+        [UrgentReviewPublic.from_entity(*row) for row in rows],
     )
 
 
@@ -256,13 +256,12 @@ async def update_review_labels(
         topic=body.topic.value,
         sentiment=body.sentiment.value,
     )
-    if updated is None:
+    if not updated:
         raise AppError(SystemStatus.NOT_FOUND)
     pair = await reviews.get_active_with_username(review_id)
     if pair is None:
         raise AppError(SystemStatus.NOT_FOUND)
-    review, username = pair
-    return ApiResponse.from_status(SystemStatus.OK, ReviewPublic.from_entity(review, username))
+    return ApiResponse.from_status(SystemStatus.OK, ReviewPublic.from_entity(*pair))
 
 
 @admin_router.get(
@@ -271,26 +270,34 @@ async def update_review_labels(
 )
 async def get_review_analysis(
     review_id: int,
-    reviews: SqlAlchemyReviewRepository = Depends(get_review_repository),
     keyword_repo: SqlAlchemyKeywordRepository = Depends(get_keyword_repository),
 ) -> ApiResponse[ReviewAnalysisDetail]:
     if not 0 < review_id <= MAX_ID:
         raise AppError(SystemStatus.NOT_FOUND)
-    review = await reviews.get_by_id(review_id)
-    if review is None:
+    detail = await keyword_repo.get_review_analysis(review_id)
+    if detail is None:
         raise AppError(SystemStatus.NOT_FOUND)
-    keywords = await keyword_repo.list_for_review(review_id)
+    analysis, run, keywords = detail
     return ApiResponse.from_status(
         SystemStatus.OK,
         ReviewAnalysisDetail(
-            review_id=review.id,
-            topic=review.topic,
-            sentiment=review.sentiment,
+            review_id=review_id,
+            source="legacy" if analysis and analysis.source == AnalysisSource.LEGACY else None,
+            topic=analysis.topic if analysis else None,
+            sentiment=analysis.sentiment if analysis else None,
             sentiment_score=(
-                float(review.sentiment_score) if review.sentiment_score is not None else None
+                float(analysis.sentiment_score)
+                if analysis is not None and analysis.sentiment_score is not None
+                else None
             ),
-            model_version=review.model_version,
-            keywords=[AiKeyword(term=k.term, weight=float(k.weight)) for k in keywords],
+            topic_score=(
+                float(analysis.topic_score)
+                if analysis is not None and analysis.topic_score is not None
+                else None
+            ),
+            model_name=run.model_name if run else None,
+            model_version=run.model_version if run else None,
+            keywords=[AiKeyword(term=k.term, weight=float(k.tfidf_weight)) for k in keywords],
         ),
     )
 

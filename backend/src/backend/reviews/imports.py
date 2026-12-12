@@ -13,8 +13,7 @@ from backend.core.status_codes import SystemStatus
 from backend.reviews.ai_client import AiClient
 from backend.reviews.analysis import (
     default_ai_variant,
-    format_sentiment_score,
-    prepare_keywords,
+    prepare_prediction,
     resolve_model_name,
 )
 from backend.reviews.modules import ReviewModule
@@ -185,51 +184,28 @@ async def _save_import(
                 predictions_by_index[idx] = pred
             offset += len(chunk_rows)
 
-    row_dicts: list[dict[str, object]] = []
-    has_predictions = bool(predictions_by_index)
-    for idx, row in enumerate(rows):
-        item: dict[str, object] = {
-            "user_id": row.user_id,
-            "content": row.review_text,
-            "module_type": row.module_type,
-            "created_at": row.timestamp or fallback_timestamp,
-        }
-        if has_predictions:
-            pred = predictions_by_index.get(idx)
-            if pred is not None:
-                item.update(
-                    {
-                        "topic": pred.topic.value,
-                        "sentiment": pred.sentiment.value,
-                        "sentiment_score": format_sentiment_score(pred.sentiment_score),
-                        "model_version": pred.model_version[:50],
-                    }
-                )
-            else:
-                item.update(
-                    {
-                        "topic": None,
-                        "sentiment": None,
-                        "sentiment_score": None,
-                        "model_version": None,
-                    }
-                )
-        row_dicts.append(item)
-
-    inserted_ids = await reviews.insert_bulk(row_dicts) or []
-    if has_predictions and len(inserted_ids) == len(rows):
-        keyword_rows = [
-            {"review_id": review_id, "term": term, "weight": weight}
-            for idx, review_id in enumerate(inserted_ids)
-            if (pred := predictions_by_index.get(idx)) is not None
-            for term, weight in prepare_keywords(pred.keywords)
+    inserted_ids = await reviews.insert_bulk(
+        [
+            {
+                "user_id": row.user_id,
+                "content": row.review_text,
+                "module_type": row.module_type,
+                "created_at": row.timestamp or fallback_timestamp,
+            }
+            for row in rows
         ]
-        await reviews.insert_keywords_bulk(keyword_rows)
+    )
+    saved = await reviews.save_analyses(
+        {
+            inserted_ids[idx]: prepare_prediction(prediction)
+            for idx, prediction in predictions_by_index.items()
+        }
+    )
 
     return ImportResult(
         count=len(rows),
         module_counts=dict(Counter(row.module_type for row in rows)),
-        unanalyzed_count=len(rows) - len(predictions_by_index),
+        unanalyzed_count=len(rows) - len(saved),
     )
 
 

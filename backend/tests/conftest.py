@@ -25,9 +25,10 @@ def clear_login_rate_limiter():
     yield
     login_rate_limiter.clear()
 
+
 RESET_SQL = (
     "DROP TABLE IF EXISTS alembic_version, auth_sessions, review_import_receipts, "
-    "review_keywords, reviews, users CASCADE",
+    "review_keywords, review_analysis, model_runs, reviews, users CASCADE",
     "DROP TYPE IF EXISTS user_role, topic_label, sentiment_label CASCADE",
 )
 
