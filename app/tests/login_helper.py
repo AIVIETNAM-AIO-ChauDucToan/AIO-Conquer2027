@@ -78,7 +78,7 @@ class FixtureApi:
                 )
             )
             return response(data=urgent[:limit])
-        if method == "GET" and url.endswith("/admin/keywords/top"):
+        if method == "GET" and url.endswith("/admin/keywords/negative-review-counts"):
             return response(data=[])
         if method == "GET" and url.endswith("/admin/ai/models"):
             return response(data=[])

@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, Header, Query, Request
+from starlette.concurrency import run_in_threadpool
 
 from backend.auth.dependencies import require_admin, require_user
 from backend.auth.schemas import UserPublic
@@ -36,9 +37,11 @@ from backend.reviews.schemas import (
     ReviewCreate,
     ReviewLabelsUpdate,
     ReviewPublic,
+    ReviewTokenCount,
     TopKeyword,
     UrgentReviewPublic,
 )
+from backend.reviews.token_counts import count_review_tokens
 
 PROTECTED_ERRORS = {
     AuthStatus.INVALID_TOKEN.http_status: {"model": ErrorResponse},
@@ -235,6 +238,16 @@ async def admin_top_keywords(
             for row in rows
         ],
     )
+
+
+@admin_router.get("/keywords/negative-review-counts", responses=VALIDATION_ERRORS)
+async def admin_negative_review_token_counts(
+    limit: int = Query(default=5, ge=1, le=50),
+    reviews: SqlAlchemyReviewRepository = Depends(get_review_repository),
+) -> ApiResponse[list[ReviewTokenCount]]:
+    texts = await reviews.list_negative_review_texts()
+    rows = await run_in_threadpool(count_review_tokens, texts, limit)
+    return ApiResponse.from_status(SystemStatus.OK, rows)
 
 
 @admin_router.patch(

@@ -34,7 +34,7 @@ def negative_trend(rows, unit):
             [round(100 * negatives[date] / totals[date], 1) for date in periods])
 
 
-def _dashboard_filter_params(filters, *, include_query=False):
+def _dashboard_filter_params(filters):
     if not filters:
         return {}
     params = {}
@@ -47,21 +47,22 @@ def _dashboard_filter_params(filters, *, include_query=False):
     days = PERIODS.get(filters.get("period"))
     if days is not None:
         params["days"] = days
-    if include_query and (query := (filters.get("query") or "").strip()):
+    if query := (filters.get("query") or "").strip():
         params["query"] = query
     return params
 
 
-def _fetch_top_keywords(filters, limit=5):
-    params = {"limit": limit, "sentiment": "negative", **_dashboard_filter_params(filters)}
-    items = api_request("GET", "/admin/keywords/top", params=params, timeout=15)
+def _fetch_negative_review_counts(limit=5):
+    items = api_request(
+        "GET", "/admin/keywords/negative-review-counts", params={"limit": limit}, timeout=15
+    )
     return [(item["term"], int(item["review_count"])) for item in items]
 
 
 def _fetch_urgent_rows(rows, filters, limit=5):
     if filters and filters.get("sentiment") in ("Positive", "Neutral"):
         return []
-    params = {"limit": limit, **_dashboard_filter_params(filters, include_query=True)}
+    params = {"limit": limit, **_dashboard_filter_params(filters)}
     try:
         items = api_request("GET", "/admin/reviews/urgent", params=params, timeout=15)
     except SessionExpired:
@@ -158,7 +159,7 @@ def dashboard(rows, go, filters=None):
         ):
             with st.container(width="content", gap=None):
                 st.subheader("Top từ khoá")
-                st.caption("Xuất hiện nhiều trong feedback negative")
+                st.caption("Số phản hồi tiêu cực chứa từng từ trên toàn bộ dữ liệu.")
             st.button(
                 "Xem chi tiết",
                 type="tertiary",
@@ -169,14 +170,14 @@ def dashboard(rows, go, filters=None):
             )
         with st.container(key="keyword_list"):
             try:
-                keywords = _fetch_top_keywords(filters, limit=5)
+                keywords = _fetch_negative_review_counts()
             except SessionExpired:
                 st.rerun()
             except ApiError:
                 st.error("Không thể tải từ khoá. Vui lòng thử lại.")
             else:
                 if not keywords:
-                    st.caption("Không có từ khoá trong feedback negative.")
+                    st.caption("Chưa có từ khoá từ phản hồi tiêu cực.")
                 for word, n in keywords:
                     width = 100 * n / keywords[0][1]
                     st.html(f'<div class="keyword"><span>{escape(word)}</span>'

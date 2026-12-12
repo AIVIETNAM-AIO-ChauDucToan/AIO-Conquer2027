@@ -208,6 +208,14 @@ class SqlAlchemyReviewRepository(SqlAlchemyRepository[Review, int], ReviewReposi
         ).limit(limit)
         return list((await self.session.execute(stmt)).tuples())
 
+    async def list_negative_review_texts(self) -> list[str]:
+        stmt = (
+            select(Review.content)
+            .join(ReviewAnalysis, ReviewAnalysis.id == latest_analysis_id)
+            .where(~Review.is_deleted, ReviewAnalysis.sentiment == SentimentLabel.NEGATIVE.value)
+        )
+        return list(await self.session.scalars(stmt))
+
     async def existing_author_ids(self, user_ids: set[int], *, lock: bool) -> set[int]:
         found = set()
         for batch in batched(sorted(user_ids), 10_000, strict=False):

@@ -133,9 +133,12 @@ class ReviewAnalysisDetail(BaseResponse):
     keywords: list[AiKeyword]
 
 
-class TopKeyword(BaseResponse):
+class ReviewTokenCount(BaseResponse):
     term: str
     review_count: int
+
+
+class TopKeyword(ReviewTokenCount):
     total_weight: float
 
 
