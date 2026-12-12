@@ -73,8 +73,8 @@ class AiClient:
             )
         if response.status_code == 409:
             raise AppError(
-                AiStatus.MODEL_SLEEPING,
-                _extract_error_detail(response, AiStatus.MODEL_SLEEPING.message),
+                AiStatus.MODEL_NOT_LOADED,
+                _extract_error_detail(response, AiStatus.MODEL_NOT_LOADED.message),
             )
         if response.status_code >= 500 or not 200 <= response.status_code < 300:
             raise AppError(

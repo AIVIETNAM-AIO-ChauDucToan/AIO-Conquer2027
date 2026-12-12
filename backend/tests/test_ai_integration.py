@@ -17,11 +17,11 @@ from .test_auth import bearer_headers, login
 PASSWORD = "ai-integration-password"
 
 
-def _model_info_payload(model_name: str, *, status: str = "sleep") -> dict[str, object]:
+def _model_info_payload(model_name: str, *, status: str = "unloaded") -> dict[str, object]:
     return {
         "model_name": model_name,
         "status": status,
-        "device": "cpu" if status == "pre-warm" else None,
+        "device": "cpu" if status == "loaded" else None,
         "artifact_format": "joblib",
         "variants": ["augmented", "uit_vsfc"],
         "tasks": ["sentiment", "topic"],
@@ -106,7 +106,7 @@ async def test_admin_ai_lifecycle_and_rbac(client, actors, ai_state):
     def handler(request: httpx.Request) -> httpx.Response:
         if request.method == "GET" and request.url.path == "/v1/models":
             items = [
-                _model_info_payload(name, status="pre-warm" if name in warmed else "sleep")
+                _model_info_payload(name, status="loaded" if name in warmed else "unloaded")
                 for name in ("tfidf_linear_svc", "textcnn")
             ]
             return httpx.Response(200, json=items)
@@ -116,20 +116,20 @@ async def test_admin_ai_lifecycle_and_rbac(client, actors, ai_state):
                 return httpx.Response(404, json={"detail": f"Unknown model '{name}'"})
             return httpx.Response(
                 200,
-                json=_model_info_payload(name, status="pre-warm" if name in warmed else "sleep"),
+                json=_model_info_payload(name, status="loaded" if name in warmed else "unloaded"),
             )
         if request.method == "POST" and request.url.path == "/v1/prewarm":
             name = json.loads(request.content)["model_name"]
             if name not in {"tfidf_linear_svc", "textcnn"}:
                 return httpx.Response(404, json={"detail": f"Unknown model '{name}'"})
             warmed.add(name)
-            return httpx.Response(200, json=_model_info_payload(name, status="pre-warm"))
+            return httpx.Response(200, json=_model_info_payload(name, status="loaded"))
         if request.method == "DELETE" and request.url.path.startswith("/v1/models/"):
             name = request.url.path.removeprefix("/v1/models/")
             if name not in {"tfidf_linear_svc", "textcnn"}:
                 return httpx.Response(404, json={"detail": f"Unknown model '{name}'"})
             warmed.discard(name)
-            return httpx.Response(200, json=_model_info_payload(name, status="sleep"))
+            return httpx.Response(200, json=_model_info_payload(name, status="unloaded"))
         return httpx.Response(500, json={"detail": "Unexpected path"})
 
     ai_state(handler)
@@ -150,7 +150,7 @@ async def test_admin_ai_lifecycle_and_rbac(client, actors, ai_state):
         "/admin/ai/prewarm", json={"model_name": "tfidf_linear_svc"}, headers=admin
     )
     assert prewarm.status_code == 200
-    assert prewarm.json()["data"]["status"] == "pre-warm"
+    assert prewarm.json()["data"]["status"] == "loaded"
     assert prewarm.json()["data"]["is_active"] is True
 
     listing = await client.get("/admin/ai/models", headers=admin)
@@ -165,7 +165,7 @@ async def test_admin_ai_lifecycle_and_rbac(client, actors, ai_state):
 
     unloaded = await client.delete("/admin/ai/models/tfidf_linear_svc", headers=admin)
     assert unloaded.status_code == 200
-    assert unloaded.json()["data"]["status"] == "sleep"
+    assert unloaded.json()["data"]["status"] == "unloaded"
     assert unloaded.json()["data"]["is_active"] is False
 
     listing_after = await client.get("/admin/ai/models", headers=admin)
@@ -281,7 +281,7 @@ async def test_batch_analyze_reviews_and_error_cases(
     ai_state(lambda _: httpx.Response(200, json=[]))
     no_model = await client.post("/admin/reviews/analyze", json={}, headers=admin)
     assert no_model.status_code == 409
-    assert no_model.json()["code"] == "AI_409_MODEL_SLEEPING"
+    assert no_model.json()["code"] == "AI_409_MODEL_NOT_LOADED"
 
     # Validation errors for invalid limit or extra fields
     assert (
@@ -380,7 +380,7 @@ async def test_single_and_batch_repredict_by_review_ids(client, api_database, ac
     ai_state(lambda _: httpx.Response(200, json=[]))
     no_model = await client.post(f"/admin/reviews/{id1}/analyze", json={}, headers=admin)
     assert no_model.status_code == 409
-    assert no_model.json()["code"] == "AI_409_MODEL_SLEEPING"
+    assert no_model.json()["code"] == "AI_409_MODEL_NOT_LOADED"
 
     def predict_handler(request: httpx.Request) -> httpx.Response:
         payload = json.loads(request.content)

@@ -44,8 +44,8 @@ class FeedbackDetailTest(unittest.TestCase):
             if method == "GET" and url.endswith("/admin/ai/models"):
                 return response(
                     data=[
-                        _model_payload("tfidf_linear_svc", status="pre-warm", is_active=True),
-                        _model_payload("textcnn", status="pre-warm", artifact_format="torch"),
+                        _model_payload("tfidf_linear_svc", status="loaded", is_active=True),
+                        _model_payload("textcnn", status="loaded", artifact_format="torch"),
                     ]
                 )
             if method == "POST" and url.endswith("/admin/reviews/1/analyze"):
@@ -158,8 +158,8 @@ class FeedbackDetailTest(unittest.TestCase):
             if method == "GET" and url.endswith("/admin/ai/models"):
                 return response(
                     data=[
-                        _model_payload("tfidf_linear_svc", status="pre-warm", is_active=True),
-                        _model_payload("textcnn", status="pre-warm", artifact_format="torch"),
+                        _model_payload("tfidf_linear_svc", status="loaded", is_active=True),
+                        _model_payload("textcnn", status="loaded", artifact_format="torch"),
                     ]
                 )
             if method == "POST" and url.endswith("/admin/reviews/analyze"):

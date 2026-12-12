@@ -89,7 +89,7 @@ The API and database share the lowercase values defined in `src/backend/core/enu
 
 | Route | Request and result |
 | --- | --- |
-| `POST /reviews` | Send `review_text` and `module_type`. Returns 201 with the new review under the signed-in account. If `AI_SERVICE_URL` and an active or `AI_DEFAULT_MODEL` are configured, analyzes the review inline and fails open (logs a warning and keeps `sentiment` / `topic` as `null`) if the AI service is sleeping or unreachable. |
+| `POST /reviews` | Send `review_text` and `module_type`. Returns 201 with the new review under the signed-in account. If `AI_SERVICE_URL` and an active or `AI_DEFAULT_MODEL` are configured, analyzes the review inline and fails open (logs a warning and keeps `sentiment` / `topic` as `null`) if the AI service has no loaded model or is unreachable. |
 | `GET /reviews/me` | Lists the signed-in account's active reviews. |
 | `DELETE /reviews/{id}` | Soft-deletes a review owned by the signed-in account and returns 204. A missing, deleted, or other account's review returns 404. |
 | `GET /admin/reviews` | Lists active reviews for admins. Optional `module_type` selects one module. Omit it to list every module. |
@@ -99,10 +99,10 @@ The API and database share the lowercase values defined in `src/backend/core/enu
 | `GET /admin/reviews/{review_id}/analysis` | Returns persisted `sentiment_score`, `model_version`, and `review_keywords` for one active review. |
 | `POST /admin/reviews/analyze` | Analyzes up to `limit` (`1..500`, default `100`) unanalyzed active reviews, or an explicit `review_ids` list (including already-analyzed reviews for re-prediction), in one batch via the AI service and persists predictions and keywords. Returns `analyzed_count` and `remaining_unanalyzed`. |
 | `POST /admin/reviews/{review_id}/analyze` | Analyzes or re-analyzes one active review by ID with the chosen `model_name` (or active model) and `variant`, persisting updated predictions and keywords. |
-| `GET /admin/ai/models` | Lists available AI models and marks the currently active pre-warmed model (`is_active`). |
-| `GET /admin/ai/models/{model_name}` | Returns status (`sleep` or `pre-warm`) and metrics for one AI model. |
-| `POST /admin/ai/prewarm` | Pre-warms `model_name` on the AI service and sets it as the active model for inference. |
-| `DELETE /admin/ai/models/{model_name}` | Unloads a pre-warmed model from memory and clears it as active if it matched. |
+| `GET /admin/ai/models` | Lists available AI models and marks the currently active loaded model (`is_active`). |
+| `GET /admin/ai/models/{model_name}` | Returns status (`unloaded` or `loaded`) and metrics for one AI model. |
+| `POST /admin/ai/prewarm` | Loads `model_name` on the AI service and sets it as the active model for inference. |
+| `DELETE /admin/ai/models/{model_name}` | Unloads a loaded model from memory and clears it as active if it matched. |
 | `POST /admin/imports/preview` | Validates the CSV and returns `data.count`, up to 50 rows in `data.rows`, and the preview's UTC `data.default_timestamp`. |
 | `POST /admin/imports/confirm` | Validates and saves the CSV in a single transaction, running fail-open AI prediction if a model is active. Returns `data.count`, `data.module_counts` across all imported rows, and `data.unanalyzed_count`. |
 

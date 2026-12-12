@@ -225,17 +225,17 @@ def _detail_drawer(row, models=(), ai_error=None):
         if ai_error:
             st.caption(ai_error)
         elif not models:
-            st.caption("Chưa có model AI nào. Hãy pre-warm model ở mục Quản lý AI.")
+            st.caption("Chưa có model AI nào. Hãy nạp model ở mục Quản lý AI.")
         else:
             selected_name, selected_model = _select_ai_model(models, f"fb_drawer_model_{review_id}")
-            if selected_model.get("status") != "pre-warm":
-                st.caption("Model đang sleep — hãy pre-warm ở mục Quản lý AI trước.")
+            if selected_model.get("status") != "loaded":
+                st.caption("Model chưa được nạp — hãy nạp ở mục Quản lý AI trước.")
             if st.button(
                 "Dự đoán lại",
                 key=f"fb_drawer_predict_{review_id}",
                 type="primary",
                 icon=":material/auto_awesome:",
-                disabled=selected_model.get("status") != "pre-warm",
+                disabled=selected_model.get("status") != "loaded",
             ):
                 try:
                     result = api_request(
@@ -332,7 +332,7 @@ def feedback(rows, reset_filters=None):
                     if ai_error:
                         st.error(ai_error)
                     elif not models:
-                        st.caption("Chưa có model AI nào. Hãy train và pre-warm ở mục Quản lý AI.")
+                        st.caption("Chưa có model AI nào. Hãy train và nạp model ở mục Quản lý AI.")
                     else:
                         selected_name, selected_model = _select_ai_model(models, "fb_batch_model")
                         mode = st.radio(
@@ -347,13 +347,13 @@ def feedback(rows, reset_filters=None):
                             if repredict_all or row[4] == UNLABELED
                         ][:500]
                         st.caption(f"Áp dụng cho {len(target_ids)} feedback đang lọc (tối đa 500/lượt).")
-                        if selected_model.get("status") != "pre-warm":
-                            st.caption("Model đang ở trạng thái sleep — hãy pre-warm ở mục Quản lý AI.")
+                        if selected_model.get("status") != "loaded":
+                            st.caption("Model chưa được nạp — hãy nạp ở mục Quản lý AI.")
                         if st.button(
                             "Chạy dự đoán",
                             key="fb_batch_predict_btn",
                             type="primary",
-                            disabled=selected_model.get("status") != "pre-warm" or not target_ids,
+                            disabled=selected_model.get("status") != "loaded" or not target_ids,
                         ):
                             try:
                                 result = api_request(

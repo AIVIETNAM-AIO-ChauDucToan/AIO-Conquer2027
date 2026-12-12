@@ -62,8 +62,8 @@ class AiStatus:
     MODEL_NOT_FOUND: Final[StatusCode] = StatusCode(
         "AI_404_MODEL_NOT_FOUND", 404, "AI model not found"
     )
-    MODEL_SLEEPING: Final[StatusCode] = StatusCode(
-        "AI_409_MODEL_SLEEPING", 409, "AI model is not pre-warmed"
+    MODEL_NOT_LOADED: Final[StatusCode] = StatusCode(
+        "AI_409_MODEL_NOT_LOADED", 409, "AI model is not loaded"
     )
     SERVICE_UNAVAILABLE: Final[StatusCode] = StatusCode(
         "AI_503_SERVICE_UNAVAILABLE", 503, "AI service unavailable"

@@ -74,17 +74,17 @@ def test_api_lifecycle_and_predict(tmp_path):
     assert health_resp.status_code == 200
     assert health_resp.json() == {"status": "ok"}
 
-    # List models -> all start in sleep state
+    # List models -> all start unloaded
     list_resp = client.get("/v1/models")
     assert list_resp.status_code == 200
     listed = {item["model_name"]: item for item in list_resp.json()}
     assert set(listed) == set(models)
-    assert listed["tfidf_linear_svc"]["status"] == "sleep"
+    assert listed["tfidf_linear_svc"]["status"] == "unloaded"
     assert listed["tfidf_linear_svc"]["device"] is None
     assert listed["textcnn"]["artifact_format"] == "torch"
 
-    # Get single model -> sleep, unknown or invalid -> 404
-    assert client.get("/v1/models/tfidf_linear_svc").json()["status"] == "sleep"
+    # Get single model -> unloaded, unknown or invalid -> 404
+    assert client.get("/v1/models/tfidf_linear_svc").json()["status"] == "unloaded"
     assert client.get("/v1/models/nonexistent").status_code == 404
     assert client.get("/v1/models/..").status_code == 404
 
@@ -93,12 +93,12 @@ def test_api_lifecycle_and_predict(tmp_path):
         assert client.post("/v1/prewarm", json={"model_name": bad_name}).status_code == 404
     assert client.delete("/v1/models/nonexistent").status_code == 404
 
-    # Idempotent delete while already sleeping
+    # Idempotent delete while already unloaded
     sleep_del = client.delete("/v1/models/tfidf_linear_svc")
     assert sleep_del.status_code == 200
-    assert sleep_del.json()["status"] == "sleep"
+    assert sleep_del.json()["status"] == "unloaded"
 
-    # Predict while sleep -> 409 Conflict
+    # Predict while unloaded -> 409 Conflict
     sleep_pred = client.post(
         "/v1/predict",
         json={"model_name": "tfidf_linear_svc", "text": "Thầy giảng bài rất hay"},
@@ -117,10 +117,10 @@ def test_api_lifecycle_and_predict(tmp_path):
         prewarm_resp = client.post("/v1/prewarm", json={"model_name": "tfidf_linear_svc"})
         assert prewarm_resp.status_code == 200
         prewarm_data = prewarm_resp.json()
-        assert prewarm_data["status"] == "pre-warm"
+        assert prewarm_data["status"] == "loaded"
         assert prewarm_data["device"] in {"cpu", "cuda", "mps"}
 
-    assert client.get("/v1/models/tfidf_linear_svc").json()["status"] == "pre-warm"
+    assert client.get("/v1/models/tfidf_linear_svc").json()["status"] == "loaded"
 
     # Predict on both variants
     for variant in ("augmented", "uit_vsfc"):
@@ -205,10 +205,10 @@ def test_api_lifecycle_and_predict(tmp_path):
             assert data["topic"] in {"lecturer", "curriculum", "facility", "others"}
             assert -1.0 <= data["sentiment_score"] <= 1.0
 
-    # Delete removes from pre-warm cache (back to sleep), keeps .pt / .joblib files on disk
+    # Delete removes from the loaded cache (back to unloaded), keeps .pt / .joblib files on disk
     del_cnn = client.delete("/v1/models/textcnn")
     assert del_cnn.status_code == 200
-    assert del_cnn.json()["status"] == "sleep"
+    assert del_cnn.json()["status"] == "unloaded"
     assert (tmp_path / "textcnn" / "augmented_sentiment.pt").is_file()
     assert (
         client.post(
@@ -220,7 +220,7 @@ def test_api_lifecycle_and_predict(tmp_path):
 
     del_resp = client.delete("/v1/models/tfidf_linear_svc")
     assert del_resp.status_code == 200
-    assert del_resp.json()["status"] == "sleep"
+    assert del_resp.json()["status"] == "unloaded"
     assert del_resp.json()["device"] is None
     assert (tmp_path / "tfidf_linear_svc" / "augmented_sentiment.joblib").is_file()
 

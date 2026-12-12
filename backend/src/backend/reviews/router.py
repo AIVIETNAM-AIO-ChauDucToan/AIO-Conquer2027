@@ -52,7 +52,7 @@ CSV_ERRORS = {
 }
 AI_ERRORS = {
     AiStatus.MODEL_NOT_FOUND.http_status: {"model": ErrorResponse},
-    AiStatus.MODEL_SLEEPING.http_status: {"model": ErrorResponse},
+    AiStatus.MODEL_NOT_LOADED.http_status: {"model": ErrorResponse},
     AiStatus.SERVICE_UNAVAILABLE.http_status: {"model": ErrorResponse},
 }
 CSV_BODY = {

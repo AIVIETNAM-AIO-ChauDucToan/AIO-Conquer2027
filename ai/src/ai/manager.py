@@ -26,7 +26,7 @@ class ModelNotFoundError(KeyError):
 
 
 class ModelNotPrewarmedError(RuntimeError):
-    """Raised when inference is requested for a model that is currently sleeping."""
+    """Raised when inference is requested for a model that is not loaded."""
 
 
 @dataclass
@@ -197,7 +197,7 @@ def _load_bundle_artifacts(bundle_dir: Path, meta: dict) -> _LoadedBundle:
 
 
 class ModelManager:
-    """Manage model discovery, pre-warm/sleep lifecycle, and thread-safe inference."""
+    """Manage model discovery, loaded/unloaded lifecycle, and thread-safe inference."""
 
     def __init__(self, artifacts_dir: Path | str = DEFAULT_ARTIFACTS_DIR) -> None:
         self.artifacts_dir = Path(artifacts_dir)
@@ -239,7 +239,7 @@ class ModelManager:
         loaded = self._loaded.get(model_name)
         return ModelInfo(
             model_name=model_name,
-            status="pre-warm" if loaded is not None else "sleep",
+            status="loaded" if loaded is not None else "unloaded",
             device=loaded.device if loaded is not None else None,
             artifact_format=meta.get("artifact_format", "joblib"),
             variants=meta.get("variants", list(DATASET_VARIANTS)),
@@ -368,7 +368,7 @@ class ModelManager:
         bundle = self._loaded.get(model_name)
         if bundle is None:
             raise ModelNotPrewarmedError(
-                f"Model {model_name!r} is currently in 'sleep' state. Prewarm it via POST /v1/prewarm first."
+                f"Model {model_name!r} is not loaded. Load it via POST /v1/prewarm first."
             )
         return await asyncio.to_thread(
             self._predict_sync, model_name, bundle, texts, variant, top_k_keywords

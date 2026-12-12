@@ -120,8 +120,8 @@ async def analyze_review_by_id(
     model_name = resolve_model_name(body.model_name, active_model)
     if model_name is None:
         raise AppError(
-            AiStatus.MODEL_SLEEPING,
-            "No active AI model is pre-warmed; pre-warm a model or pass model_name",
+            AiStatus.MODEL_NOT_LOADED,
+            "No active AI model is loaded; load a model or pass model_name",
         )
 
     prediction = await ai_client.predict(
@@ -181,8 +181,8 @@ async def analyze_unanalyzed_reviews(
 
     if model_name is None:
         raise AppError(
-            AiStatus.MODEL_SLEEPING,
-            "No active AI model is pre-warmed; pre-warm a model or pass model_name",
+            AiStatus.MODEL_NOT_LOADED,
+            "No active AI model is loaded; load a model or pass model_name",
         )
 
     predictions = await ai_client.predict_batch(
