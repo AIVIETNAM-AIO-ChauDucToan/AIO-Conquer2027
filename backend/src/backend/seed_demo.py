@@ -1,4 +1,4 @@
-"""Load the approved feedback splits into a migrated PostgreSQL demo database."""
+"""Load and analyze the held-out feedback in a migrated PostgreSQL demo database."""
 
 import argparse
 import asyncio
@@ -6,20 +6,32 @@ import csv
 import os
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from itertools import batched
 from pathlib import Path
+from typing import TypedDict
 
 from pydantic import EmailStr, TypeAdapter, ValidationError
-from sqlalchemy import func, insert, select
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from backend.auth.repository import SqlAlchemyUserRepository
 from backend.auth.service import UserConflict, register_user
 from backend.core.db import AsyncSession, create_engine_from_url, create_session_factory
 from backend.core.enums import SentimentLabel, TopicLabel, UserRole
-from backend.reviews.models import AnalysisSource, Review, ReviewAnalysis
+from backend.core.exceptions import AppError
+from backend.reviews.ai_client import AiClient
+from backend.reviews.analysis import default_ai_model, default_ai_variant, prepare_prediction
+from backend.reviews.models import Review, ReviewAnalysis
 from backend.reviews.modules import ReviewModule
-from backend.reviews.repository import SqlAlchemyReviewRepository
+from backend.reviews.repository import (
+    SqlAlchemyReviewRepository,
+    latest_analysis_id,
+    pending_analysis,
+)
 
-SPLITS = {"train": 11255, "validation": 1583, "test": 3166}
+TEST_REVIEW_COUNT = 3_166
+AI_BATCH_SIZE = 200
+DEFAULT_SEED_MODEL = "tfidf_linear_svc"
 HEADERS = (
     "id",
     "source",
@@ -39,67 +51,59 @@ MEMBERS = {
 }
 
 
-def read_split(path: Path, padded: bool) -> Iterator[tuple[str, str, str, str]]:
+class SeedReview(TypedDict):
+    seed_source_id: str
+    content: str
+    module_type: str
+    created_at: datetime
+
+
+def read_split(path: Path) -> Iterator[tuple[str, str, str, str]]:
     with path.open(encoding="utf-8-sig", newline="") as stream:
         header = tuple(field.strip() for field in next(csv.reader(stream), []))
         if header != HEADERS:
             raise ValueError(f"{path.name} has unexpected headers")
-        if padded:
-            # The test export pads fields outside the CSV quotes. The body lies between
-            # three metadata columns on the left and four label columns on the right.
-            for row_number, line in enumerate(stream, 2):
-                try:
-                    source_id, _, _, remainder = line.split(",", 3)
-                    body, _, _, sentiment, topic = remainder.rsplit(",", 4)
-                    (content,) = next(csv.reader([body.strip()], strict=True))
-                except ValueError, csv.Error, StopIteration:
-                    raise ValueError(f"{path.name} row {row_number} is malformed") from None
-                yield source_id.strip(), content, sentiment.strip(), topic.strip()
-        else:
-            for row_number, row in enumerate(csv.reader(stream, strict=True), 2):
-                if len(row) != len(HEADERS):
-                    raise ValueError(f"{path.name} row {row_number} is malformed")
-                yield row[0], row[3], row[6], row[7]
+        # The test export pads fields outside the CSV quotes. The body lies between
+        # three metadata columns on the left and four label columns on the right.
+        for row_number, line in enumerate(stream, 2):
+            try:
+                source_id, _, _, remainder = line.split(",", 3)
+                body, _, _, sentiment, topic = remainder.rsplit(",", 4)
+                (content,) = next(csv.reader([body.strip()], strict=True))
+            except ValueError, csv.Error, StopIteration:
+                raise ValueError(f"{path.name} row {row_number} is malformed") from None
+            yield source_id.strip(), content, sentiment.strip(), topic.strip()
 
 
-def load_reviews(directory: Path) -> list[dict[str, str | datetime]]:
+def load_reviews(directory: Path) -> list[SeedReview]:
+    path = directory / "test.csv"
     start = datetime(2026, 1, 1, tzinfo=UTC)
     seconds = int((datetime(2027, 1, 1, tzinfo=UTC) - start).total_seconds()) - 1
-    total = sum(SPLITS.values())
     modules = tuple(ReviewModule)
     reviews = []
     seen = set()
-    for split, expected_count in SPLITS.items():
-        path = directory / f"{split}.csv"
-        count = 0
-        for row_number, (source_id, content, sentiment, topic) in enumerate(
-            read_split(path, padded=split == "test"), 2
+    for index, (source_id, content, sentiment, topic) in enumerate(read_split(path)):
+        if (
+            not source_id.startswith("test_")
+            or source_id in seen
+            or len(source_id) > 64
+            or not content.strip()
+            or "\x00" in content
+            or sentiment not in SentimentLabel
+            or topic not in TopicLabel
         ):
-            if (
-                not source_id.startswith(f"{split}_")
-                or source_id in seen
-                or len(source_id) > 64
-                or not content.strip()
-                or "\x00" in content
-                or sentiment not in SentimentLabel
-                or topic not in TopicLabel
-            ):
-                raise ValueError(f"{path.name} row {row_number} has invalid data")
-            index = len(reviews)
-            reviews.append(
-                {
-                    "seed_source_id": source_id,
-                    "content": content,
-                    "module_type": modules[index % len(modules)].value,
-                    "created_at": start + timedelta(seconds=index * seconds // (total - 1)),
-                    "sentiment": sentiment,
-                    "topic": topic,
-                }
-            )
-            seen.add(source_id)
-            count += 1
-        if count != expected_count:
-            raise ValueError(f"{path.name} has {count} reviews, expected {expected_count}")
+            raise ValueError(f"{path.name} row {index + 2} has invalid data")
+        reviews.append(
+            {
+                "seed_source_id": source_id,
+                "content": content,
+                "module_type": modules[index % len(modules)].value,
+                "created_at": start + timedelta(seconds=index * seconds // (TEST_REVIEW_COUNT - 1)),
+            }
+        )
+        seen.add(source_id)
+    if len(reviews) != TEST_REVIEW_COUNT:
+        raise ValueError(f"{path.name} has {len(reviews)} reviews, expected {TEST_REVIEW_COUNT}")
     return reviews
 
 
@@ -121,7 +125,7 @@ async def ensure_members(users: SqlAlchemyUserRepository, password: str | None) 
 
 async def seed_reviews(
     session: AsyncSession,
-    rows: list[dict[str, str | datetime]],
+    rows: list[SeedReview],
     default_email: str,
     default_username: str,
     member_password: str | None,
@@ -138,25 +142,58 @@ async def seed_reviews(
             select(Review.seed_source_id).where(Review.seed_source_id.is_not(None))
         )
     )
-    new_rows = [
+    new_rows: list[dict[str, object]] = [
         dict(row, user_id=owner.id) for row in rows if row["seed_source_id"] not in existing
     ]
-    if new_rows:
-        labels = [
-            {"sentiment": row.pop("sentiment"), "topic": row.pop("topic")} for row in new_rows
-        ]
-        ids = await SqlAlchemyReviewRepository(session).insert_bulk(new_rows)
-        await session.execute(
-            insert(ReviewAnalysis),
-            [
-                dict(label, review_id=review_id, source=AnalysisSource.LEGACY)
-                for review_id, label in zip(ids, labels, strict=True)
-            ],
-        )
+    await SqlAlchemyReviewRepository(session).insert_bulk(new_rows)
     return member_count, len(new_rows)
 
 
-async def run_seed(directory: Path) -> tuple[int, int]:
+async def analyze_seed_reviews(
+    factory: async_sessionmaker[AsyncSession], source_ids: list[str], ai_client: AiClient
+) -> int:
+    async with factory() as session:
+        stmt = (
+            select(Review.id, Review.content)
+            .outerjoin(ReviewAnalysis, ReviewAnalysis.id == latest_analysis_id)
+            .where(Review.seed_source_id.in_(source_ids), ~Review.is_deleted, pending_analysis)
+            .order_by(Review.id)
+        )
+        pending = (await session.execute(stmt)).tuples().all()
+    if not pending:
+        return 0
+
+    model_name = default_ai_model() or DEFAULT_SEED_MODEL
+    variant = default_ai_variant()
+    await ai_client.prewarm(model_name)
+    analyzed = 0
+    for chunk in batched(pending, AI_BATCH_SIZE, strict=False):
+        predictions = await ai_client.predict_batch(
+            model_name, [content for _, content in chunk], variant=variant
+        )
+        if any(
+            prediction.model_name != model_name
+            or prediction.variant != variant
+            or prediction.topic_score is None
+            for prediction in predictions
+        ):
+            raise ValueError(
+                "AI batch returned the wrong model or variant, or omitted a topic score"
+            )
+        prepared = {
+            review_id: prepare_prediction(prediction)
+            for (review_id, _), prediction in zip(chunk, predictions, strict=True)
+        }
+        # Each commit is a checkpoint. The repository rechecks eligibility after taking locks.
+        async with factory.begin() as session:
+            saved = await SqlAlchemyReviewRepository(session).save_analyses(
+                prepared, only_unanalyzed=True
+            )
+            analyzed += len(saved)
+    return analyzed
+
+
+async def run_seed(directory: Path, *, ai_client: AiClient | None = None) -> tuple[int, int, int]:
     rows = load_reviews(directory)
     try:
         email = TypeAdapter(EmailStr).validate_python(
@@ -169,23 +206,34 @@ async def run_seed(directory: Path) -> tuple[int, int]:
     try:
         if engine.dialect.name != "postgresql":
             raise ValueError("The demo seed requires PostgreSQL")
-        async with create_session_factory(engine).begin() as session:
-            return await seed_reviews(
+        factory = create_session_factory(engine)
+        async with factory.begin() as session:
+            accounts, inserted = await seed_reviews(
                 session, rows, email, username, os.environ.get("DEMO_MEMBER_PASSWORD")
             )
+        if ai_client is None:
+            ai_port = os.environ.get("AI_PORT") or "8001"
+            ai_client = AiClient(os.environ.get("AI_SERVICE_URL") or f"http://127.0.0.1:{ai_port}")
+        analyzed = await analyze_seed_reviews(
+            factory, [row["seed_source_id"] for row in rows], ai_client
+        )
+        return accounts, inserted, analyzed
     finally:
         await engine.dispose()
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("directory", type=Path, help="directory containing the approved CSV splits")
+    parser.add_argument("directory", type=Path, help="directory containing the held-out test.csv")
     args = parser.parse_args()
     try:
-        accounts, reviews = asyncio.run(run_seed(args.directory))
-    except (OSError, csv.Error, RuntimeError, UserConflict, ValueError) as exc:
+        accounts, reviews, analyzed = asyncio.run(run_seed(args.directory))
+    except (AppError, OSError, csv.Error, RuntimeError, UserConflict, ValueError) as exc:
         parser.exit(1, f"Demo seed failed: {exc}\n")
-    print(f"Created {accounts} demo accounts and {reviews} historical reviews.")
+    print(
+        f"Created {accounts} demo accounts and {reviews} historical reviews. "
+        f"Analyzed {analyzed} reviews."
+    )
 
 
 if __name__ == "__main__":

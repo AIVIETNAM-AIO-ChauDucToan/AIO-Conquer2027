@@ -43,12 +43,31 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+      ai:
+        condition: service_healthy
 
   ai:
     build:
       context: .
       dockerfile: ai/Dockerfile
     image: aio-conquer2027-ai
+    # Import supplied bundles before the health check can pass. Keep trained bundles in the volume.
+    command:
+      - sh
+      - -ec
+      - |
+        staging=$$(mktemp -d "$$AI_ARTIFACTS_DIR/.pretrained.XXXXXX")
+        trap 'rm -rf "$$staging"' EXIT
+        for artifact in /app/pretrained-artifacts/*; do
+          [ -e "$$artifact" ] || continue
+          name=$${artifact##*/}
+          [ ! -e "$$AI_ARTIFACTS_DIR/$$name" ] || continue
+          cp -R "$$artifact" "$$staging/$$name"
+          mv -Tn "$$staging/$$name" "$$AI_ARTIFACTS_DIR/$$name"
+        done
+        rm -rf "$$staging"
+        trap - EXIT
+        exec uvicorn ai.api:app --host 0.0.0.0 --port 8001
     environment:
       AI_DATA_DIR: /app/ai/data
       AI_ARTIFACTS_DIR: /app/ai/artifacts
@@ -58,6 +77,7 @@ services:
     volumes:
       - ai_data:/app/ai/data
       - ai_artifacts:/app/ai/artifacts
+      - "${AI_PRETRAINED_ARTIFACTS_DIR:-./ai/artifacts}:/app/pretrained-artifacts:ro"
       - ./notebooks/data:/app/notebooks/data:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health')"]

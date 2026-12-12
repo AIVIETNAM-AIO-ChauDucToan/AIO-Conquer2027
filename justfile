@@ -66,7 +66,13 @@ migrate:
 
 # Load historical feedback into the local database.
 [positional-arguments]
-seed dataset="": db migrate
+seed dataset="": _local-env
+    @just _seed "$1"
+
+# Reload dotenv after _local-env creates it on the first run.
+[positional-arguments]
+_seed dataset: db migrate
+    @if [ -z "${AI_SERVICE_URL:-}" ]; then docker compose up -d --wait --build ai; fi
     @"{{uv}}" run --locked --project backend python -m backend.seed_demo -- "${1:-${DEMO_DATASET_DIR:-dataset/raw_split}}"
 
 # Show the current Alembic database revision.
