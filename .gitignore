@@ -234,3 +234,10 @@ __marimo__/
 
 # Project-local setup tools
 /.tools/
+
+# Local Matt Pocock engineering skill configuration and tickets
+/docs/agents/
+/.scratch/
+
+/dataset/
+/docs/images/
