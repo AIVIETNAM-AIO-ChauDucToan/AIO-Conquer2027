@@ -10,7 +10,7 @@ from backend.reviews.modules import ReviewModule
 
 MAX_ID = 2**63 - 1
 AiDatasetVariant = Literal["augmented", "uit_vsfc"]
-AiModelStatus = Literal["sleep", "pre-warm"]
+AiModelStatus = Literal["unloaded", "loaded"]
 AiTaskName = Literal["sentiment", "topic"]
 AiArtifactFormat = Literal["joblib", "torch"]
 
