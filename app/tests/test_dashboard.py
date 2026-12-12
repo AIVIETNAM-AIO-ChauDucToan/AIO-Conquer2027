@@ -24,7 +24,7 @@ class DashboardTest(unittest.TestCase):
             if method == "GET" and url.endswith("/admin/keywords/top"):
                 return response(
                     data=[
-                        {"term": "deadline", "review_count": 4, "total_weight": 2.4},
+                        {"term": "mất kết nối", "review_count": 4, "total_weight": 2.4},
                         {"term": "chậm", "review_count": 2, "total_weight": 1.1},
                     ]
                 )
@@ -44,8 +44,10 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(urgent_calls[0].kwargs["params"], {"limit": 5})
 
         html = "\n".join(item.body for item in app.get("html"))
-        self.assertIn("<span>deadline</span>", html)
+        self.assertIn("<span>mất kết nối</span>", html)
         self.assertIn("<span>chậm</span>", html)
+        self.assertNotIn("<span>deadline</span>", html)
+        self.assertFalse(app.error)
 
         # Urgent items must appear in order: #2 (-0.95) -> #1 (-0.25) -> #3 (None)
         pos_2 = html.index("<b>#2</b>")
@@ -56,4 +58,68 @@ class DashboardTest(unittest.TestCase):
         self.assertIn("−0.95", html)
         self.assertIn("−0.25", html)
         self.assertNotIn("<b>#4</b>", html)
+        self.assertFalse(app.exception)
+
+    def test_empty_keyword_response_shows_empty_caption(self):
+        rows = [review(1, "Deadline qua gap", sentiment="negative")]
+        app, store, _, _ = self.enterContext(app_fixture(rows))
+
+        sign_in(app, store, "admin")
+
+        self.assertIn(
+            "Không có từ khoá trong feedback negative.",
+            [caption.value for caption in app.caption],
+        )
+        self.assertFalse(app.error)
+        self.assertFalse(any('<div class="keyword">' in item.body for item in app.get("html")))
+        self.assertFalse(app.exception)
+
+    def test_keyword_api_error_shows_notice_without_lexicon_terms(self):
+        rows = [review(1, "Deadline qua gap", sentiment="negative")]
+        app, store, api, send = self.enterContext(app_fixture(rows))
+
+        def reply(method, url, **kwargs):
+            if method == "GET" and url.endswith("/admin/keywords/top"):
+                return response(503)
+            return api(method, url, **kwargs)
+
+        send.side_effect = reply
+        sign_in(app, store, "admin")
+
+        keywords = [item.body for item in app.get("html") if '<div class="keyword">' in item.body]
+        self.assertEqual(keywords, [])
+        self.assertEqual(
+            [error.value for error in app.error],
+            ["Không thể tải từ khoá. Vui lòng thử lại."],
+        )
+        self.assertNotIn(
+            "Không có từ khoá trong feedback negative.",
+            [caption.value for caption in app.caption],
+        )
+        self.assertTrue(any(button.label == "Xem feedback #1" for button in app.button))
+        self.assertFalse(app.exception)
+
+    def test_expired_keyword_session_returns_to_sign_in(self):
+        app, store, api, send = self.enterContext(app_fixture())
+
+        def reply(method, url, **kwargs):
+            if method == "GET" and url.endswith("/admin/keywords/top"):
+                return response(401)
+            if method == "POST" and url.endswith("/auth/refresh"):
+                return response(401)
+            return api(method, url, **kwargs)
+
+        send.side_effect = reply
+        cookie, _ = sign_in(app, store, "admin")
+
+        self.assertIsNone(store.get(cookie))
+        self.assertTrue(app.session_state["clear_browser_session"])
+        self.assertFalse(app.error)
+        self.assertFalse(app.exception)
+
+        # AppTest has no browser to perform the session handoff.
+        del app.session_state["clear_browser_session"]
+        app.run()
+
+        self.assertEqual(app.title[0].value, "Đăng nhập")
         self.assertFalse(app.exception)

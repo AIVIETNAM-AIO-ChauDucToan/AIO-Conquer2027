@@ -1,8 +1,6 @@
 from collections import Counter
 from datetime import datetime, timedelta
 from html import escape
-import re
-import unicodedata
 
 import streamlit as st
 
@@ -14,45 +12,12 @@ from app.session_ui import api_request
 
 TOPIC_API_VALUES = {label: key for key, label in TOPIC_LABELS.items()}
 
-KEYWORDS = ("deadline", "bài tập", "khó hiểu", "project", "thời gian")
-SCORES = {
-    "nhiệt tình": 2, "gấp": -2, "hay": 2, "dễ hiểu": 2, "rõ ràng": 2, "khó hiểu": -2,
-    "nhanh": 1, "ok": 1, "lag": -2, "yếu": -2, "useful": 2, "helpful": 2, "tốt": 2,
-    "tệ": -2, "kém": -2, "chậm": -1, "hữu ích": 2, "good": 2, "bad": -2,
-    "thoải mái": 1, "ổn": 1, "chán": -2,
-}
-TOPIC_TERMS = {
-    "Lecturer": ("mentor", "thầy", "cô", "giảng viên", "trợ giảng", "TA", "office hour"),
-    "Curriculum": ("deadline", "bài tập", "project", "slide", "giáo trình", "nội dung"),
-    "Facility": ("zoom", "wifi", "phòng lab", "phòng học", "cơ sở", "nền tảng"),
-}
-
-
-def fold(word):
-    decomposed = unicodedata.normalize("NFD", word.casefold().replace("đ", "d"))
-    return "".join(char for char in decomposed if not unicodedata.combining(char))
-
-
 COLORS = ["#139b4a", "#98a2b3", "#d94b4b", "#cbd5e1"]
 SENTIMENTS = ["Positive", "Neutral", "Negative"]
 
 
 def chart(label, options):
     st.echarts_chart({"animation": False, "color": COLORS, "tooltip": {}, **options}, height=180, alt=label)
-
-
-def negative_keywords(rows):
-    terms = dict.fromkeys([*KEYWORDS, *(word for group in TOPIC_TERMS.values() for word in group),
-                           *(word for word, score in SCORES.items() if score < 0)])
-    counts = Counter()
-    for row in rows:
-        if row[4] == "Negative":
-            text = fold(row[3])
-            for term in terms:
-                hits = len(re.findall(r"\b" + re.escape(fold(term)) + r"\b", text))
-                if hits:
-                    counts[term] += hits
-    return counts.most_common(5)
 
 
 def negative_trend(rows, unit):
@@ -87,14 +52,9 @@ def _dashboard_filter_params(filters, *, include_query=False):
     return params
 
 
-def _fetch_top_keywords(rows, filters, limit=5):
+def _fetch_top_keywords(filters, limit=5):
     params = {"limit": limit, "sentiment": "negative", **_dashboard_filter_params(filters)}
-    try:
-        items = api_request("GET", "/admin/keywords/top", params=params, timeout=15)
-    except SessionExpired:
-        st.rerun()
-    except ApiError:
-        return negative_keywords(rows)
+    items = api_request("GET", "/admin/keywords/top", params=params, timeout=15)
     return [(item["term"], int(item["review_count"])) for item in items]
 
 
@@ -207,14 +167,20 @@ def dashboard(rows, go, filters=None):
                 on_click=go,
                 args=(FEEDBACK_DETAIL,),
             )
-        keywords = _fetch_top_keywords(rows, filters, limit=5)
         with st.container(key="keyword_list"):
-            if not keywords:
-                st.caption("Không có từ khoá trong feedback negative.")
-            for word, n in keywords:
-                width = 100 * n / keywords[0][1]
-                st.html(f'<div class="keyword"><span>{escape(word)}</span>'
-                        f'<i aria-hidden="true"><i style="width:{width}%"></i></i><b>{n}</b></div>')
+            try:
+                keywords = _fetch_top_keywords(filters, limit=5)
+            except SessionExpired:
+                st.rerun()
+            except ApiError:
+                st.error("Không thể tải từ khoá. Vui lòng thử lại.")
+            else:
+                if not keywords:
+                    st.caption("Không có từ khoá trong feedback negative.")
+                for word, n in keywords:
+                    width = 100 * n / keywords[0][1]
+                    st.html(f'<div class="keyword"><span>{escape(word)}</span>'
+                            f'<i aria-hidden="true"><i style="width:{width}%"></i></i><b>{n}</b></div>')
     if st.session_state.get("alerts", True):
         with st.container(border=True, key="urgent_card"):
             with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center", key="urgent_header"):
