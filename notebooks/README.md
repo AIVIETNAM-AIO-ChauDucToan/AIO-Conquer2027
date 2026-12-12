@@ -7,8 +7,8 @@ This directory holds experiments and model exploration. Reusable NumPy model cod
 | `pipeline.ipynb` | NLP pipeline for student feedback: preprocessing, features, models and evaluation |
 | `model_comparison.ipynb` | Every feature and model combination with parameter tuning; run `pipeline.ipynb` first |
 | `feedback_text.py` | Text preprocessing and `load_predictor`, shared by the notebook and the app |
-| `lexicon.py` | Hand-written word lists used as the baseline classifier |
-| `tests/` | Tests for `feedback_text.py` and `lexicon.py` |
+| `keyword_baseline.py` | Baseline classifier that learns its keywords from the training data with chi-square |
+| `tests/` | Tests for `feedback_text.py` and `keyword_baseline.py` |
 | `data/` | Inputs the notebook reads, committed to the repository |
 | `outputs/` | Everything the notebook writes, ignored by Git |
 
