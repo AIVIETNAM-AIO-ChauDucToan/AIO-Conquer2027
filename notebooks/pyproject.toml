@@ -6,6 +6,7 @@ dependencies = [
     "datasets>=5.2.0",
     "ipykernel>=7.4.0",
     "joblib>=1.6.0",
+    "lemminflect>=0.2.3",
     "lightgbm>=4.7.0",
     "matplotlib>=3.11.2",
     "numpy>=2.5.5",

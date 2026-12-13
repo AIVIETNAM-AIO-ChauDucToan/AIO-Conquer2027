@@ -56,6 +56,7 @@ python -m ai.training --models tfidf_linear_svc tfidf_logreg
 Useful options:
 - Run 5-fold cross-validation before final training: `python -m ai.training --models tfidf_linear_svc tfidf_logreg --run-cv`
 - Train PyTorch `textcnn` (`.pt` files): `python -m ai.training --models textcnn`
+- Train only the six notebook combinations (BoW/TF-IDF x Naive Bayes/Linear SVC/Random Forest, no keyword baseline): `python -m ai.training --notebook-models`
 - Train all registered models: `python -m ai.training`
 
 Trained bundles are persisted in the `ai_artifacts` Docker volume (`/app/ai/artifacts`), and `notebooks/data` (`aug_verifier_raw.jsonl`, `pilot_50.csv`) is mounted read-only at `/app/notebooks/data`. The running `ai` API discovers new bundles immediately without restarting the container:

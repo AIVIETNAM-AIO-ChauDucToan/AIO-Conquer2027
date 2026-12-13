@@ -1,3 +1,5 @@
+from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS
+
 # picked from https://github.com/stopwords/vietnamese-stopwords
 VIETNAMESE_STOPWORDS = {
     "và", "là", "của", "thì", "mà", "ở", "này", "đó", "nọ", "ấy",
@@ -14,12 +16,12 @@ VIETNAMESE_STOPWORDS = {
     "hay_là", "lúc_nào", "như_là",
 }
 
-ENGLISH_STOPWORDS = {
-    "the", "is", "are", "was", "were", "a", "an", "of", "and", "to",
-    "in", "it", "this", "that", "for", "on", "with", "at", "by", "from",
+# scikit-learn's English list, minus negations, degree words and contrast words: they carry sentiment
+ENGLISH_KEPT = {
+    "not", "no", "nor", "never", "cannot", "none", "nothing", "nobody", "very", "too", "so", "much", "more", "most", "less", "least", "enough", "well", "quite", "rather", "but", "though", "however",
 }
+ENGLISH_STOPWORDS = set(ENGLISH_STOP_WORDS) - ENGLISH_KEPT
 
-# negations, degree words and "!" "?" are not listed on purpose, they carry sentiment
 STOPWORDS = VIETNAMESE_STOPWORDS | ENGLISH_STOPWORDS
 
 

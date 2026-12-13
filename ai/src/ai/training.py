@@ -20,7 +20,7 @@ from ai.data import (
     load_pilot_feedback,
     load_student_feedback,
 )
-from ai.models import DATASET_VARIANTS, MODEL_REGISTRY, SEED, TASKS, get_model_spec
+from ai.models import DATASET_VARIANTS, MODEL_REGISTRY, NOTEBOOK_MODELS, SEED, TASKS, get_model_spec
 from ai.preprocessing import preprocess_dataset
 from ai.textcnn import TextCNNClassifier
 
@@ -402,6 +402,11 @@ def main() -> None:
         help=f"Model names to train (default: all registered: {', '.join(MODEL_REGISTRY)})",
     )
     parser.add_argument(
+        "--notebook-models",
+        action="store_true",
+        help=f"Train only the notebook combinations ({', '.join(NOTEBOOK_MODELS)}); overrides --models.",
+    )
+    parser.add_argument(
         "--artifacts-dir",
         type=Path,
         default=DEFAULT_ARTIFACTS_DIR,
@@ -426,6 +431,8 @@ def main() -> None:
         help="Number of CV folds when --run-cv is enabled (default: 5).",
     )
     args = parser.parse_args()
+    if args.notebook_models:
+        args.models = list(NOTEBOOK_MODELS)
 
     datasets_by_variant = prepare_datasets(fixed_aug_n=args.fixed_aug_n)
 
