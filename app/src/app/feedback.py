@@ -122,6 +122,57 @@ def _select_ai_model(models, key):
     return selected_name, by_name[selected_name]
 
 
+def _render_score_explanation(analysis):
+    analysis = analysis or {}
+    model_name = analysis.get("model_name")
+    model_version = analysis.get("model_version")
+    sentiment_score = analysis.get("sentiment_score")
+    topic_score = analysis.get("topic_score")
+    keywords = analysis.get("keywords")
+    no_scores = sentiment_score is None and topic_score is None
+    manual_version = not model_name and model_version == "manual" and no_scores
+    model = model_name or (None if manual_version else model_version)
+    has_details = model or not no_scores or keywords
+
+    if analysis.get("source") == "legacy":
+        st.caption("Dữ liệu phân tích từ phiên bản trước.")
+    elif manual_version or (not has_details and (analysis.get("sentiment") or analysis.get("topic"))):
+        st.caption("Nhãn được admin chỉnh sửa thủ công.")
+    elif not has_details:
+        st.caption("Dữ liệu hiện có chưa bao gồm điểm cảm xúc.")
+        return
+
+    meta_parts = []
+    if model:
+        meta_parts.append(f"Model: `{model}`")
+    if sentiment_score is not None:
+        meta_parts.append(f"Điểm cảm xúc: `{sentiment_score:+.4f}`")
+    if topic_score is not None:
+        meta_parts.append(f"Điểm chủ đề: `{topic_score:.4f}`")
+    if meta_parts:
+        st.caption(" · ".join(meta_parts))
+
+    if sent_probs := analysis.get("sentiment_probabilities"):
+        st.caption(
+            "Sentiment: "
+            + " · ".join(
+                f"{SENTIMENT_LABELS.get(k, k)} {prob:.0%}" for k, prob in sent_probs.items()
+            )
+        )
+    if topic_probs := analysis.get("topic_probabilities"):
+        st.caption(
+            "Chủ đề: "
+            + " · ".join(
+                f"{TOPIC_LABELS.get(k, k)} {prob:.0%}" for k, prob in topic_probs.items()
+            )
+        )
+    if keywords:
+        st.caption(
+            "Từ khoá nổi bật: "
+            + ", ".join(f"`{item['term']}` ({item['weight']:+.2f})" for item in keywords)
+        )
+
+
 @st.dialog("Chi tiết feedback", width=460, position="right", on_dismiss=_close_detail)
 def _detail_drawer(row, models=(), ai_error=None):
     row_id = row[0]
@@ -170,51 +221,7 @@ def _detail_drawer(row, models=(), ai_error=None):
         )
 
     with st.expander("GIẢI THÍCH ĐIỂM SỐ", expanded=True):
-        has_details = bool(
-            cached
-            and (
-                cached.get("sentiment_score") is not None
-                or cached.get("model_version")
-                or cached.get("keywords")
-            )
-        )
-        if has_details:
-            if cached.get("model_version") == "manual" and cached.get("sentiment_score") is None:
-                st.caption("Nhãn được admin chỉnh sửa thủ công (`manual`).")
-            else:
-                meta_parts = []
-                if cached.get("model_version"):
-                    meta_parts.append(f"Model: `{cached['model_version']}`")
-                if cached.get("sentiment_score") is not None:
-                    meta_parts.append(f"Điểm cảm xúc: `{cached['sentiment_score']:+.3f}`")
-                if meta_parts:
-                    st.caption(" · ".join(meta_parts))
-            if sent_probs := cached.get("sentiment_probabilities"):
-                st.caption(
-                    "Sentiment: "
-                    + " · ".join(
-                        f"{SENTIMENT_LABELS.get(k, k)} {prob:.0%}"
-                        for k, prob in sent_probs.items()
-                    )
-                )
-            if topic_probs := cached.get("topic_probabilities"):
-                st.caption(
-                    "Chủ đề: "
-                    + " · ".join(
-                        f"{TOPIC_LABELS.get(k, k)} {prob:.0%}"
-                        for k, prob in topic_probs.items()
-                    )
-                )
-            if cached.get("keywords"):
-                st.caption(
-                    "Từ khoá nổi bật: "
-                    + ", ".join(
-                        f"`{item['term']}` ({item['weight']:+.2f})"
-                        for item in cached["keywords"]
-                    )
-                )
-        else:
-            st.caption("Dữ liệu hiện có chưa bao gồm điểm cảm xúc.")
+        _render_score_explanation(cached)
 
     with st.expander("DỰ ĐOÁN LẠI BẰNG AI", expanded=True):
         if notice := st.session_state.pop("fb_drawer_notice", None):

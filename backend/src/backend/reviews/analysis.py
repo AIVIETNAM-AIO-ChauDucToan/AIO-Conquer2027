@@ -5,12 +5,13 @@ from decimal import Decimal
 from backend.core.exceptions import AppError
 from backend.core.status_codes import AiStatus, SystemStatus
 from backend.reviews.ai_client import AiClient
-from backend.reviews.models import Review
-from backend.reviews.repository import ReviewRepository
+from backend.reviews.models import Review, ReviewAnalysis
+from backend.reviews.repository import PredictionAnalysis, ReviewRepository
 from backend.reviews.schemas import (
     MAX_ID,
     AiDatasetVariant,
     AiKeyword,
+    AiPredictionResult,
     AnalyzeBatchRequest,
     AnalyzeBatchResult,
     AnalyzeReviewRequest,
@@ -59,8 +60,19 @@ def prepare_keywords(keywords: list[AiKeyword]) -> list[tuple[str, Decimal]]:
     return prepared
 
 
-_format_sentiment_score = format_sentiment_score
-_prepare_keywords = prepare_keywords
+def prepare_prediction(prediction: AiPredictionResult) -> PredictionAnalysis:
+    return PredictionAnalysis(
+        model_name=prediction.model_name,
+        model_version=prediction.model_version,
+        variant=prediction.variant,
+        topic=prediction.topic.value,
+        sentiment=prediction.sentiment.value,
+        sentiment_score=format_sentiment_score(prediction.sentiment_score),
+        topic_score=(
+            Decimal(f"{prediction.topic_score:.4f}") if prediction.topic_score is not None else None
+        ),
+        keywords=prepare_keywords(prediction.keywords),
+    )
 
 
 async def analyze_single_review(
@@ -70,11 +82,11 @@ async def analyze_single_review(
     *,
     active_model: str | None,
     variant: AiDatasetVariant | None = None,
-) -> Review:
+) -> ReviewAnalysis | None:
     """Analyze a newly created review inline, failing open if the AI service is unavailable."""
     model_name = resolve_model_name(None, active_model)
     if not ai_client.is_configured or model_name is None:
-        return review
+        return None
 
     try:
         prediction = await ai_client.predict(
@@ -89,17 +101,9 @@ async def analyze_single_review(
             exc.status.code,
             exc.message,
         )
-        return review
+        return None
 
-    updated = await reviews.save_analysis(
-        review.id,
-        topic=prediction.topic.value,
-        sentiment=prediction.sentiment.value,
-        sentiment_score=_format_sentiment_score(prediction.sentiment_score),
-        model_version=prediction.model_version[:50],
-        keywords=_prepare_keywords(prediction.keywords),
-    )
-    return updated or review
+    return (await reviews.save_analyses({review.id: prepare_prediction(prediction)})).get(review.id)
 
 
 async def analyze_review_by_id(
@@ -130,29 +134,22 @@ async def analyze_review_by_id(
         variant=body.variant,
         top_k_keywords=body.top_k_keywords,
     )
-    score = _format_sentiment_score(prediction.sentiment_score)
-    model_version = prediction.model_version[:50]
-    prepared_keywords = _prepare_keywords(prediction.keywords)
-
-    await reviews.save_analysis(
-        review.id,
-        topic=prediction.topic.value,
-        sentiment=prediction.sentiment.value,
-        sentiment_score=score,
-        model_version=model_version,
-        keywords=prepared_keywords,
-    )
+    prepared = prepare_prediction(prediction)
+    saved = (await reviews.save_analyses({review.id: prepared})).get(review.id)
+    if saved is None:
+        raise AppError(SystemStatus.NOT_FOUND)
     return AnalyzeReviewResult(
         review_id=review.id,
-        model_name=model_name,
-        variant=body.variant,
-        model_version=model_version,
+        model_name=prepared.model_name,
+        variant=prediction.variant,
+        model_version=prepared.model_version,
         topic=prediction.topic,
         sentiment=prediction.sentiment,
-        sentiment_score=float(score),
+        sentiment_score=float(saved.sentiment_score),
+        topic_score=float(saved.topic_score) if saved.topic_score is not None else None,
         sentiment_probabilities=prediction.sentiment_probabilities,
         topic_probabilities=prediction.topic_probabilities,
-        keywords=[AiKeyword(term=term, weight=float(weight)) for term, weight in prepared_keywords],
+        keywords=[AiKeyword(term=term, weight=float(weight)) for term, weight in prepared.keywords],
     )
 
 
@@ -192,21 +189,19 @@ async def analyze_unanalyzed_reviews(
         top_k_keywords=body.top_k_keywords,
     )
 
-    for review, prediction in zip(pending, predictions, strict=True):
-        await reviews.save_analysis(
-            review.id,
-            topic=prediction.topic.value,
-            sentiment=prediction.sentiment.value,
-            sentiment_score=_format_sentiment_score(prediction.sentiment_score),
-            model_version=prediction.model_version[:50],
-            keywords=_prepare_keywords(prediction.keywords),
-        )
+    saved = await reviews.save_analyses(
+        {
+            review.id: prepare_prediction(prediction)
+            for review, prediction in zip(pending, predictions, strict=True)
+        },
+        only_unanalyzed=body.review_ids is None,
+    )
 
     remaining = await reviews.count_unanalyzed()
     return AnalyzeBatchResult(
         model_name=model_name,
         variant=body.variant,
-        model_version=predictions[0].model_version[:50],
-        analyzed_count=len(pending),
+        model_version=predictions[0].model_version if saved else None,
+        analyzed_count=len(saved),
         remaining_unanalyzed=remaining,
     )

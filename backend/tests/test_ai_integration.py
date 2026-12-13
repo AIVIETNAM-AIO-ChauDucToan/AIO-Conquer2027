@@ -1,17 +1,21 @@
 import json
 from decimal import Decimal
+from uuid import uuid4
 
 import httpx
 import pytest
+from sqlalchemy import select, update
 
 from backend.auth.repository import SqlAlchemyUserRepository
 from backend.auth.service import create_account
 from backend.core.enums import UserRole
 from backend.main import app
+from backend.reviews import token_counts
 from backend.reviews.ai_client import AiClient
-from backend.reviews.models import Review
+from backend.reviews.models import AnalysisSource, ModelRun, Review, ReviewAnalysis, ReviewKeyword
 from backend.reviews.repository import SqlAlchemyKeywordRepository, SqlAlchemyReviewRepository
 
+from .review_helpers import save_prediction
 from .test_auth import bearer_headers, login
 
 PASSWORD = "ai-integration-password"
@@ -38,6 +42,7 @@ def _prediction_payload(
     *,
     variant: str = "augmented",
     keywords: list[dict[str, object]] | None = None,
+    topic_score: float | None = None,
 ) -> dict[str, object]:
     return {
         "model_name": model_name,
@@ -46,6 +51,7 @@ def _prediction_payload(
         "topic": "lecturer",
         "sentiment": "positive",
         "sentiment_score": 0.875,
+        **({"topic_score": topic_score} if topic_score is not None else {}),
         "sentiment_probabilities": {"negative": 0.05, "neutral": 0.075, "positive": 0.875},
         "topic_probabilities": {
             "lecturer": 0.82,
@@ -250,11 +256,13 @@ async def test_create_review_inline_analysis_and_fail_open(
     assert data["topic"] == "lecturer"
 
     async with api_database() as session:
-        stored = await session.get(Review, data["id"])
-        assert stored.model_version == "tfidf_linear_svc:v1"
+        stored, run, kws = await SqlAlchemyKeywordRepository(session).get_review_analysis(
+            data["id"]
+        )
+        assert run.model_version == "tfidf_linear_svc:v1"
         assert stored.sentiment_score == Decimal("0.8750")
-        kws = await SqlAlchemyKeywordRepository(session).list_for_review(data["id"])
-        assert [(k.term, k.weight) for k in kws] == [
+        assert stored.topic_score is None
+        assert [(k.term, k.tfidf_weight) for k in kws] == [
             ("nhiet tinh", Decimal("0.550000")),
             ("giang vien", Decimal("0.350000")),
         ]
@@ -337,11 +345,15 @@ async def test_batch_analyze_reviews_and_error_cases(
 
     async with api_database() as session:
         assert await SqlAlchemyReviewRepository(session).count_unanalyzed() == 0
-        for review_id in created_ids:
-            row = await session.get(Review, review_id)
-            assert row.sentiment == "positive"
-            assert row.topic == "lecturer"
-            assert row.model_version == "tfidf_linear_svc:v1"
+        runs = (await session.scalars(select(ModelRun))).all()
+        assert len(runs) == 1
+        run = runs[0]
+        assert run.model_version == "tfidf_linear_svc:v1"
+        analyses = (await session.scalars(select(ReviewAnalysis))).all()
+        assert {row.review_id for row in analyses} == set(created_ids)
+        assert {(row.run_id, row.sentiment, row.topic) for row in analyses} == {
+            (run.id, "positive", "lecturer")
+        }
 
 
 async def test_single_and_batch_repredict_by_review_ids(client, api_database, actors, ai_state):
@@ -362,8 +374,14 @@ async def test_single_and_batch_repredict_by_review_ids(client, api_database, ac
 
     # Pre-populate id1 with an old prediction
     async with api_database.begin() as session:
-        await SqlAlchemyReviewRepository(session).save_analysis(
-            id1, "others", "neutral", 0.0, "old:v0", [("old", 0.1)]
+        await save_prediction(
+            SqlAlchemyReviewRepository(session),
+            id1,
+            "others",
+            "neutral",
+            0.0,
+            "old:v0",
+            [("old", 0.1)],
         )
 
     # Regular user cannot call single-review analyze
@@ -397,6 +415,7 @@ async def test_single_and_batch_repredict_by_review_ids(client, api_database, ac
                     "topic": "facility",
                     "sentiment": "negative",
                     "sentiment_score": -0.75,
+                    "topic_score": 0.62451,
                 },
             )
         if request.url.path == "/v1/predict/batch":
@@ -426,6 +445,7 @@ async def test_single_and_batch_repredict_by_review_ids(client, api_database, ac
         "topic": "facility",
         "sentiment": "negative",
         "sentiment_score": -0.75,
+        "topic_score": 0.6245,
         "sentiment_probabilities": {"negative": 0.05, "neutral": 0.075, "positive": 0.875},
         "topic_probabilities": {
             "lecturer": 0.82,
@@ -437,12 +457,12 @@ async def test_single_and_batch_repredict_by_review_ids(client, api_database, ac
     }
 
     async with api_database() as session:
-        row = await session.get(Review, id1)
+        row, run, kws = await SqlAlchemyKeywordRepository(session).get_review_analysis(id1)
         assert row.topic == "facility"
         assert row.sentiment == "negative"
-        assert row.model_version == "textcnn:v1"
-        kws = await SqlAlchemyKeywordRepository(session).list_for_review(id1)
-        assert [(k.term, k.weight) for k in kws] == [("phong hoc", Decimal("0.600000"))]
+        assert row.topic_score == Decimal("0.6245")
+        assert run.model_version == "textcnn:v1"
+        assert [(k.term, k.tfidf_weight) for k in kws] == [("phong hoc", Decimal("0.600000"))]
 
     # Batch re-predict explicit review_ids (including already-analyzed id1)
     repredict_batch = await client.post(
@@ -516,11 +536,11 @@ async def test_admin_manual_label_override(client, api_database, actors):
     assert updated.json()["data"]["topic"] == "curriculum"
 
     async with api_database() as session:
-        stored = await session.get(Review, review_id)
+        stored, run, _ = await SqlAlchemyKeywordRepository(session).get_review_analysis(review_id)
         assert stored.sentiment == "positive"
         assert stored.topic == "curriculum"
-        assert stored.model_version == "manual"
-        assert stored.sentiment_score is None
+        assert stored.run_id is run is None
+        assert stored.sentiment_score is stored.topic_score is None
         assert await SqlAlchemyReviewRepository(session).count_unanalyzed() == 0
 
 
@@ -536,8 +556,12 @@ async def test_import_confirm_auto_analyzes_and_fails_open(client, api_database,
     ).encode()
 
     # 1. Pre-warmed model active -> auto-analyzes during confirm and saves keywords
+    batch_calls = 0
+
     def ok_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal batch_calls
         if request.url.path == "/v1/predict/batch":
+            batch_calls += 1
             payload = json.loads(request.content)
             return httpx.Response(
                 200,
@@ -547,6 +571,7 @@ async def test_import_confirm_auto_analyzes_and_fails_open(client, api_database,
                         text,
                         variant=payload["variant"],
                         keywords=[{"term": f"kw-{idx}", "weight": 0.4}],
+                        topic_score=0.721,
                     )
                     for idx, text in enumerate(payload["texts"])
                 ],
@@ -556,11 +581,8 @@ async def test_import_confirm_auto_analyzes_and_fails_open(client, api_database,
     ai_state(ok_handler)
     app.state.active_ai_model = "tfidf_linear_svc"
 
-    confirmed = await client.post(
-        "/admin/imports/confirm",
-        headers={**admin, "Content-Type": "text/csv"},
-        content=csv_body,
-    )
+    headers = {**admin, "Content-Type": "text/csv", "Idempotency-Key": str(uuid4())}
+    confirmed = await client.post("/admin/imports/confirm", headers=headers, content=csv_body)
     assert confirmed.status_code == 200
     assert confirmed.json()["data"] == {
         "count": 2,
@@ -568,14 +590,22 @@ async def test_import_confirm_auto_analyzes_and_fails_open(client, api_database,
         "unanalyzed_count": 0,
     }
 
+    retried = await client.post("/admin/imports/confirm", headers=headers, content=csv_body)
+    assert retried.json() == confirmed.json()
+    assert batch_calls == 1
+
     async with api_database() as session:
         rows = await SqlAlchemyReviewRepository(session).list_filtered()
         assert len(rows) == 2
-        assert all(r.sentiment == "positive" and r.topic == "lecturer" for r in rows)
-        assert all(r.model_version == "tfidf_linear_svc:v1" for r in rows)
         assert await SqlAlchemyReviewRepository(session).count_unanalyzed() == 0
-        kws_first = await SqlAlchemyKeywordRepository(session).list_for_review(rows[-1].id)
-        assert [(k.term, k.weight) for k in kws_first] == [("kw-0", Decimal("0.400000"))]
+        for idx, review in enumerate(reversed(rows)):
+            analysis, run, terms = await SqlAlchemyKeywordRepository(session).get_review_analysis(
+                review.id
+            )
+            assert (analysis.sentiment, analysis.topic) == ("positive", "lecturer")
+            assert analysis.topic_score == Decimal("0.7210")
+            assert run.model_version == "tfidf_linear_svc:v1"
+            assert [(k.term, k.tfidf_weight) for k in terms] == [(f"kw-{idx}", Decimal("0.400000"))]
 
     # 2. AI sleeping (409) -> fail open, rows still saved as unanalyzed
     ai_state(lambda _: httpx.Response(409, json={"detail": "Model is sleep"}))
@@ -589,7 +619,9 @@ async def test_import_confirm_auto_analyzes_and_fails_open(client, api_database,
     assert fallback.json()["data"]["unanalyzed_count"] == 2
 
 
-async def test_get_review_analysis_returns_persisted_score_and_keywords(client, actors, ai_state):
+async def test_get_review_analysis_returns_persisted_score_and_keywords(
+    client, api_database, actors, ai_state
+):
     student = actors["student"]
     admin = actors["admin"]
 
@@ -603,6 +635,7 @@ async def test_get_review_analysis_returns_persisted_score_and_keywords(client, 
                     payload["text"],
                     variant=payload["variant"],
                     keywords=[{"term": "nhiet tinh", "weight": 0.55}],
+                    topic_score=0.721,
                 ),
             )
         return httpx.Response(404, json={"detail": "Not found"})
@@ -632,11 +665,13 @@ async def test_get_review_analysis_returns_persisted_score_and_keywords(client, 
         "topic": "lecturer",
         "sentiment": "positive",
         "sentiment_score": 0.875,
+        "topic_score": 0.721,
+        "model_name": "tfidf_linear_svc",
         "model_version": "tfidf_linear_svc:v1",
         "keywords": [{"term": "nhiet tinh", "weight": 0.55}],
     }
 
-    # Manual override clears stale keywords and score
+    # The override takes precedence over the AI result.
     await client.patch(
         f"/admin/reviews/{review_id}",
         json={"sentiment": "neutral", "topic": "others"},
@@ -649,9 +684,17 @@ async def test_get_review_analysis_returns_persisted_score_and_keywords(client, 
         "topic": "others",
         "sentiment": "neutral",
         "sentiment_score": None,
-        "model_version": "manual",
+        "topic_score": None,
+        "model_name": None,
+        "model_version": None,
         "keywords": [],
     }
+    async with api_database() as session:
+        analyses = (await session.scalars(select(ReviewAnalysis).order_by(ReviewAnalysis.id))).all()
+        assert analyses[0].run_id is not None
+        assert analyses[0].topic_score == Decimal("0.7210")
+        assert analyses[1].run_id is None
+        assert list(await session.scalars(select(ReviewKeyword.term))) == ["nhiet tinh"]
 
 
 async def test_dashboard_top_keywords_and_urgent_ranking(client, api_database, actors):
@@ -690,10 +733,14 @@ async def test_dashboard_top_keywords_and_urgent_ranking(client, api_database, a
         ids.append(rid)
         async with api_database.begin() as session:
             repo = SqlAlchemyReviewRepository(session)
+            if len(ids) == 1:
+                await save_prediction(
+                    repo, rid, topic, sentiment, -1, "old:v1", [("chậm", 0.9), ("stale", 0.8)]
+                )
             if score is None:
                 await repo.update_labels(rid, topic=topic, sentiment=sentiment)
             else:
-                await repo.save_analysis(rid, topic, sentiment, score, "test:v1", keywords)
+                await save_prediction(repo, rid, topic, sentiment, score, "test:v1", keywords)
 
     # Regular user forbidden
     assert (await client.get("/admin/keywords/top", headers=student)).status_code == 403
@@ -731,3 +778,163 @@ async def test_dashboard_top_keywords_and_urgent_ranking(client, api_database, a
     urgent_query = await client.get("/admin/reviews/urgent?query=Deadline", headers=admin)
     assert urgent_query.status_code == 200
     assert [item["id"] for item in urgent_query.json()["data"]] == [ids[1]]
+
+
+async def test_negative_review_token_counts_contract(client, actors):
+    url = "/admin/keywords/negative-review-counts"
+    assert (await client.get(url)).status_code == 401
+    assert (await client.get(url, headers=actors["student"])).status_code == 403
+
+    admin = actors["admin"]
+    for limit in ("0", "51", "invalid"):
+        response = await client.get(url, params={"limit": limit}, headers=admin)
+        assert response.status_code == 422
+        assert response.json()["code"] == "SYS_422_VALIDATION_ERROR"
+
+    response = await client.get(url, headers=admin)
+    assert response.status_code == 200
+    assert response.json() == {"code": "SYS_200_OK", "message": "Success", "data": []}
+
+
+def test_negative_review_token_counts_reuse_large_corpus(monkeypatch):
+    texts = [f"review_{index:05}" for index in range(16_385)]
+    processed = []
+
+    def track(text, *, drop_stopwords):
+        assert drop_stopwords is False
+        processed.append(text)
+        return f"shared shared {text}"
+
+    monkeypatch.setattr(token_counts, "_counter", token_counts._ReviewTokenCounter())
+    monkeypatch.setattr(token_counts, "preprocess_text", track)
+
+    initial = token_counts.count_review_tokens(texts, limit=2)
+    assert [(row.term, row.review_count) for row in initial] == [
+        ("shared", 16_385),
+        ("review_00000", 1),
+    ]
+    assert len(processed) == 16_385
+
+    assert token_counts.count_review_tokens(texts, limit=2) == initial
+    assert len(processed) == 16_385
+    assert token_counts.count_review_tokens(reversed(texts), limit=1) == initial[:1]
+    assert len(processed) == 16_385
+
+    duplicate = token_counts.count_review_tokens([*texts, texts[1]], limit=2)
+    assert [(row.term, row.review_count) for row in duplicate] == [
+        ("shared", 16_386),
+        ("review_00001", 2),
+    ]
+    assert len(processed) == 16_385
+
+    edited_text = "edited"
+    changed = token_counts.count_review_tokens([*texts[1:], edited_text], limit=2)
+    assert [(row.term, row.review_count) for row in changed] == [
+        ("shared", 16_385),
+        (edited_text, 1),
+    ]
+    assert processed[16_385:] == [edited_text]
+
+
+async def test_negative_review_token_counts_follow_current_reviews(
+    client, api_database, actors, ai_state, monkeypatch
+):
+    url = "/admin/keywords/negative-review-counts"
+    admin = actors["admin"]
+    student = actors["student"]
+    labels = {"sentiment": "negative", "topic": "lecturer"}
+
+    async def submit(text, module="M01"):
+        response = await client.post(
+            "/reviews", json={"review_text": text, "module_type": module}, headers=student
+        )
+        assert response.status_code == 201
+        return response.json()["data"]["id"]
+
+    ai_text = "KO KO khó hiểu!"
+    legacy_text = "không deadline"
+    manual_text = "không chậm"
+    seeded = await submit(ai_text, "M02")
+    legacy = await submit(legacy_text)
+    manual = await submit(manual_text)
+    superseded = await submit("stale")
+    deleted = await submit("wifi wifi")
+    await submit("pending")
+    async with api_database.begin() as session:
+        reviews = SqlAlchemyReviewRepository(session)
+        for review_id in (seeded, superseded, deleted):
+            await save_prediction(
+                reviews, review_id, "lecturer", "negative", -0.7, "v1", [("shortlist", 0.4)]
+            )
+        await reviews.update_labels(superseded, topic="lecturer", sentiment="positive")
+        await reviews.soft_delete(deleted)
+        session.add(
+            ReviewAnalysis(review_id=legacy, source=AnalysisSource.LEGACY, sentiment="negative")
+        )
+        await session.execute(
+            update(Review).where(Review.id == seeded).values(seed_source_id="test_1")
+        )
+    assert (await client.patch(f"/admin/reviews/{manual}", json=labels, headers=admin)).is_success
+
+    processed = []
+    preprocess = token_counts.preprocess_text
+
+    def track(text, *, drop_stopwords):
+        assert drop_stopwords is False
+        processed.append(text)
+        return preprocess(text, drop_stopwords=drop_stopwords)
+
+    monkeypatch.setattr(token_counts, "_counter", token_counts._ReviewTokenCounter())
+    monkeypatch.setattr(token_counts, "preprocess_text", track)
+
+    initial = await client.get(url, headers=admin)
+    assert initial.status_code == 200
+    expected = [
+        {"term": "không", "review_count": 3},
+        {"term": "!", "review_count": 1},
+        {"term": "chậm", "review_count": 1},
+        {"term": "deadline", "review_count": 1},
+        {"term": "khó_hiểu", "review_count": 1},
+    ]
+    assert initial.json()["data"] == expected
+    assert sorted(processed) == sorted([ai_text, legacy_text, manual_text])
+
+    warm = await client.get(url, params={"limit": 2}, headers=admin)
+    assert warm.json()["data"] == expected[:2]
+    assert len(processed) == 3
+    top = await client.get("/admin/keywords/top?sentiment=negative", headers=admin)
+    assert top.json()["data"] == [{"term": "shortlist", "review_count": 1, "total_weight": 0.4}]
+
+    new_text = "không khó hiểu"
+    new = await submit(new_text)
+    assert (await client.patch(f"/admin/reviews/{new}", json=labels, headers=admin)).is_success
+    added = await client.get(url, params={"limit": 2}, headers=admin)
+    assert added.json()["data"] == [
+        {"term": "không", "review_count": 4},
+        {"term": "khó_hiểu", "review_count": 2},
+    ]
+    assert processed[3:] == [new_text]
+
+    edited_text = "deadline deadline"
+    async with api_database.begin() as session:
+        reviews = SqlAlchemyReviewRepository(session)
+        await reviews.update_labels(manual, topic="lecturer", sentiment="positive")
+        await session.execute(update(Review).where(Review.id == legacy).values(content=edited_text))
+    changed = await client.get(url, params={"limit": 50}, headers=admin)
+    assert changed.json()["data"] == [
+        {"term": "khó_hiểu", "review_count": 2},
+        {"term": "không", "review_count": 2},
+        {"term": "!", "review_count": 1},
+        {"term": "deadline", "review_count": 1},
+    ]
+    assert processed[3:] == [new_text, edited_text]
+
+    async with api_database.begin() as session:
+        await SqlAlchemyReviewRepository(session).soft_delete(seeded)
+    deleted = await client.get(url, headers=admin)
+    assert deleted.json()["data"] == [
+        {"term": "deadline", "review_count": 1},
+        {"term": "khó_hiểu", "review_count": 1},
+        {"term": "không", "review_count": 1},
+    ]
+    assert processed[3:] == [new_text, edited_text]

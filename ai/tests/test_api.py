@@ -1,8 +1,27 @@
 import pandas as pd
+import pytest
 from fastapi.testclient import TestClient
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.pipeline import Pipeline
 
 from ai.api import create_app
+from ai.manager import extract_review_keywords
 from ai.training import prepare_datasets, train_models
+
+
+def _check_topic_score(prediction):
+    first, second, *_ = sorted(prediction["topic_probabilities"].values(), reverse=True)
+    assert 0 <= prediction["topic_score"] <= 1
+    # The API rounds each probability independently of the margin.
+    assert prediction["topic_score"] == pytest.approx(first - second, abs=0.00011)
+
+
+def test_keywords_keep_mixed_ngrams_after_filtering():
+    text = "không ít một the wifi"
+    vectorizer = TfidfVectorizer(ngram_range=(1, 2)).fit([text])
+    model = Pipeline([("features", vectorizer), ("classifier", "passthrough")])
+    keywords = extract_review_keywords(model, text, "negative", top_k=2)
+    assert {keyword.term for keyword in keywords} == {"wifi", "the wifi"}
 
 
 def _make_raw_df() -> pd.DataFrame:
@@ -141,10 +160,11 @@ def test_api_lifecycle_and_predict(tmp_path):
         assert payload["sentiment"] in {"negative", "neutral", "positive"}
         assert payload["topic"] in {"lecturer", "curriculum", "facility", "others"}
         assert -1.0 <= payload["sentiment_score"] <= 1.0
+        _check_topic_score(payload)
         assert len(payload["keywords"]) <= 3
 
     # Edge-case inputs: emoji/punctuation-only -> 200 with empty keywords; blank/invalid -> 422
-    for empty_tok_text in ("😀😀😀", "..."):
+    for empty_tok_text in ("😀😀😀", "...", "không ít một và the"):
         edge_resp = client.post(
             "/v1/predict",
             json={"model_name": "tfidf_linear_svc", "text": empty_tok_text},
@@ -177,6 +197,8 @@ def test_api_lifecycle_and_predict(tmp_path):
     )
     assert batch_resp.status_code == 200
     assert len(batch_resp.json()) == 2
+    for prediction in batch_resp.json():
+        _check_topic_score(prediction)
 
     # Prediction & keyword extraction across all other model families (including wc_ridge, rbf_svc, textcnn)
     for model_name in (
@@ -204,6 +226,12 @@ def test_api_lifecycle_and_predict(tmp_path):
             assert data["sentiment"] in {"negative", "neutral", "positive"}
             assert data["topic"] in {"lecturer", "curriculum", "facility", "others"}
             assert -1.0 <= data["sentiment_score"] <= 1.0
+            _check_topic_score(data)
+        filtered = client.post(
+            "/v1/predict", json={"model_name": model_name, "text": "không ít một và the"}
+        )
+        assert filtered.status_code == 200
+        assert filtered.json()["keywords"] == []
 
     # Delete removes from pre-warm cache (back to sleep), keeps .pt / .joblib files on disk
     del_cnn = client.delete("/v1/models/textcnn")

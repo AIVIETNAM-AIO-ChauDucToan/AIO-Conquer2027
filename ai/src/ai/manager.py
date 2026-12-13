@@ -10,15 +10,32 @@ import joblib
 import numpy as np
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.ensemble import VotingClassifier
+from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS
 from sklearn.pipeline import FeatureUnion, Pipeline
 
 from ai.models import DATASET_VARIANTS, TASKS
 from ai.preprocessing import preprocess_text
+from ai.preprocessing.stopwords import STOPWORDS
 from ai.schemas import DatasetVariant, KeywordWeight, ModelInfo, PredictionResult
 from ai.textcnn import TextCNNClassifier
 from ai.training import DEFAULT_ARTIFACTS_DIR
 
 MODEL_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
+KEYWORD_STOPWORDS = STOPWORDS | ENGLISH_STOP_WORDS | {
+    "không", "ít", "chưa", "chẳng", "rất", "quá", "hơi", "nhiều", "được", "có",
+}
+
+
+def _informative_term(term: str) -> bool:
+    for token in term.casefold().split():
+        if token in KEYWORD_STOPWORDS:
+            continue
+        words = re.findall(r"[^\W_]+", token)
+        if any(len(word) > 1 and word not in KEYWORD_STOPWORDS for word in words):
+            return True
+    return False
 
 
 class ModelNotFoundError(KeyError):
@@ -130,7 +147,11 @@ def extract_review_keywords(
 
     if isinstance(model, TextCNNClassifier):
         pairs = sorted(
-            ((tok[:100], score) for tok, score in model.token_weights(processed_text)),
+            (
+                (tok[:100], score)
+                for tok, score in model.token_weights(processed_text)
+                if _informative_term(tok)
+            ),
             key=lambda item: (-item[1], item[0]),
         )
         return [
@@ -160,7 +181,7 @@ def extract_review_keywords(
     positive_pairs = [
         (str(feature_names[idx])[:100], float(score))
         for idx, score in zip(indices, raw_scores, strict=True)
-        if score > 0
+        if score > 0 and _informative_term(str(feature_names[idx]))
     ]
     positive_pairs.sort(key=lambda item: (-item[1], item[0]))
 
@@ -338,6 +359,8 @@ class ModelManager:
             p_neg = sent_prob_map.get("negative", 0.0)
             sentiment_score = round(max(-1.0, min(1.0, p_pos - p_neg)), 4)
 
+            ranked_topics = sorted(map(float, topic_probs), reverse=True)
+            margin = ranked_topics[0] - ranked_topics[1] if len(ranked_topics) > 1 else 0.0
             keywords = extract_review_keywords(
                 sent_model, processed, pred_sentiment, top_k=top_k_keywords
             )
@@ -347,6 +370,7 @@ class ModelManager:
                     variant=variant,
                     model_version=model_version,
                     topic=pred_topic,
+                    topic_score=round(min(1.0, max(0.0, margin)), 4),
                     sentiment=pred_sentiment,
                     sentiment_score=sentiment_score,
                     sentiment_probabilities=sent_prob_map,

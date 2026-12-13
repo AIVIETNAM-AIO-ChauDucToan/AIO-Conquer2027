@@ -66,6 +66,7 @@ class PredictionResult(BaseModel):
     variant: DatasetVariant
     model_version: str = Field(max_length=50)
     topic: TopicLabel
+    topic_score: float = Field(ge=0.0, le=1.0)
     sentiment: SentimentLabel
     sentiment_score: float = Field(ge=-1.0, le=1.0)
     sentiment_probabilities: dict[SentimentLabel, float]
