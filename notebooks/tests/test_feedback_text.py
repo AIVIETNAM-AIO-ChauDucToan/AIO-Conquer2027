@@ -11,11 +11,15 @@ from feedback_text import (
 )
 
 
-def test_only_listed_plurals_become_singular():
+def test_only_plurals_become_singular():
     assert turn_english_plural_to_singular("courses") == "course"
     # cutting every final "s" used to turn these into syllabu and viru
     assert turn_english_plural_to_singular("syllabus") == "syllabus"
     assert turn_english_plural_to_singular("virus") == "virus"
+    # names and Vietnamese words without accents are not in the dictionary or too short
+    assert turn_english_plural_to_singular("ielts") == "ielts"
+    assert turn_english_plural_to_singular("ra") == "ra"
+    assert turn_english_plural_to_singular("em") == "em"
 
 
 def test_stopword_filter_never_empties_a_sentence():

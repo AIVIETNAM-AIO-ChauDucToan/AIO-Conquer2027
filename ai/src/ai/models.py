@@ -145,6 +145,23 @@ def _make_tfidf_random_forest() -> Pipeline:
     )
 
 
+def _make_bow_random_forest() -> Pipeline:
+    return Pipeline(
+        [
+            ("features", make_bow()),
+            (
+                "clf",
+                RandomForestClassifier(
+                    n_estimators=100,
+                    class_weight="balanced_subsample",
+                    n_jobs=1,
+                    random_state=SEED,
+                ),
+            ),
+        ]
+    )
+
+
 def _make_lsa_logreg() -> Pipeline:
     return Pipeline(
         [
@@ -291,6 +308,11 @@ MODEL_REGISTRY: dict[str, ModelSpec] = {
         make=_make_tfidf_random_forest,
         description="TF-IDF (1-2 gram) + Random Forest (100 trees)",
     ),
+    "bow_random_forest": ModelSpec(
+        name="bow_random_forest",
+        make=_make_bow_random_forest,
+        description="Bag-of-Words (1-2 gram) + Random Forest (100 trees)",
+    ),
     "lsa_logreg": ModelSpec(
         name="lsa_logreg",
         make=_make_lsa_logreg,
@@ -333,6 +355,17 @@ MODEL_REGISTRY: dict[str, ModelSpec] = {
         description="Soft Voting Ensemble (Calibrated SVC + Logistic Regression + Naive Bayes)",
     ),
 }
+
+
+# the six feature x classifier combinations compared in notebooks/model_comparison.ipynb (no keyword baseline)
+NOTEBOOK_MODELS = (
+    "bow_naive_bayes",
+    "bow_linear_svc",
+    "bow_random_forest",
+    "tfidf_naive_bayes",
+    "tfidf_linear_svc",
+    "tfidf_random_forest",
+)
 
 
 def get_model_spec(name: str) -> ModelSpec:

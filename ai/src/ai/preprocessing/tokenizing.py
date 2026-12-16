@@ -1,6 +1,7 @@
 import re
 
 import underthesea
+from lemminflect import getLemma
 
 # words and !? only, other punctuation is dropped
 TOKEN_PATTERN = re.compile(r"[^\W_]+(?:[_'-][^\W_]+)*|[!?]+")
@@ -19,50 +20,26 @@ DOMAIN_PHRASES = {
 }
 ENGLISH_COMPOUNDS = {"case_study", "machine_learning", "office_hour", "self_study"}
 
-# only plurals we checked, add new ones here
-ENGLISH_PLURALS = {
-    "activities": "activity",
-    "answers": "answer",
-    "assignments": "assignment",
-    "books": "book",
-    "classes": "class",
-    "courses": "course",
-    "deadlines": "deadline",
-    "documents": "document",
-    "exams": "exam",
-    "examples": "example",
-    "exercises": "exercise",
-    "grades": "grade",
-    "groups": "group",
-    "labs": "lab",
-    "lectures": "lecture",
-    "lecturers": "lecturer",
-    "lessons": "lesson",
-    "mentors": "mentor",
-    "outcomes": "outcome",
-    "papers": "paper",
-    "presentations": "presentation",
-    "projects": "project",
-    "questions": "question",
-    "quizzes": "quiz",
-    "reports": "report",
-    "scores": "score",
-    "seminars": "seminar",
-    "skills": "skill",
-    "slides": "slide",
-    "students": "student",
-    "studies": "study",
-    "tasks": "task",
-    "teachers": "teacher",
-    "tests": "test",
-    "topics": "topic",
-    "videos": "video",
-}
-
-
 def to_singular(word):
-    # unknown words stay as they are, cutting every final "s" broke "this" and "campus"
-    return ENGLISH_PLURALS.get(word, word)
+    # lemminflect looks words up in a dictionary and never guesses. Only ASCII words longer than 3
+    # letters that end in "s" are tried, and the result must drop the plural ending, so singular
+    # words (syllabus, virus), names (ielts, dbms) and Vietnamese words without accents (ra, em, ai) stay.
+    if len(word) <= 3 or not word.isascii() or not word.isalpha() or not word.endswith("s"):
+        return word
+    if getLemma(word, upos="AUX", lemmatize_oov=False):
+        return word  # does, has, was, is
+    lemmas = getLemma(word, upos="NOUN", lemmatize_oov=False)
+    if not lemmas:
+        # not in the dictionary (labs): accept "word minus s" only if that is a known noun, so names stay (ielts, dbms)
+        base = word[:-1]
+        lemmas = getLemma(base, upos="NOUN", lemmatize_oov=False)[:1] and (base,)
+    if not lemmas:
+        return word
+    lemma = lemmas[0]
+    drops_plural_ending = word.startswith(lemma) and len(word) - len(lemma) <= 3
+    if lemma != word and (drops_plural_ending or word == lemma[:-1] + "ies"):
+        return lemma
+    return word
 
 
 def split_wrong_english_joins(tokens):

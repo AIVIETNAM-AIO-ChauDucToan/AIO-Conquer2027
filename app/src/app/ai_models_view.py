@@ -6,11 +6,14 @@ from app.auth_client import ApiError, SessionExpired
 from app.session_ui import api_request
 
 
+STATUS_LABELS = {"loaded": "Đã nạp", "unloaded": "Chưa nạp"}
+
+
 def ai_error_message(error: ApiError) -> str:
     if error.code == "AI_503_SERVICE_UNAVAILABLE" or error.status == 503:
         return "Dịch vụ AI hiện chưa sẵn sàng. Kiểm tra AI_SERVICE_URL và service AI."
-    if error.code == "AI_409_MODEL_SLEEPING" or error.status == 409:
-        return "Model đang ở trạng thái sleep hoặc chưa có model nào được pre-warm. Hãy pre-warm trước khi phân tích."
+    if error.code == "AI_409_MODEL_NOT_LOADED" or error.status == 409:
+        return "Model chưa được nạp hoặc chưa có model nào được chọn. Hãy nạp model trước khi phân tích."
     if error.code == "AI_404_MODEL_NOT_FOUND" or error.status == 404:
         return "Không tìm thấy model đã chọn (chưa được train hoặc tên không hợp lệ)."
     return str(error)
@@ -19,18 +22,18 @@ def ai_error_message(error: ApiError) -> str:
 def model_option_label(model: dict) -> str:
     name = model["model_name"]
     if model.get("is_active"):
-        return f"{name} · pre-warm (Active)"
-    if model.get("status") == "pre-warm":
-        return f"{name} · pre-warm"
-    return f"{name} · sleep"
+        return f"{name} · đã nạp · đang dùng"
+    if model.get("status") == "loaded":
+        return f"{name} · đã nạp"
+    return f"{name} · chưa nạp"
 
 
 def _render_models_table(models: list[dict]) -> None:
     rows = []
     for model in models:
-        status_text = model.get("status", "sleep")
+        status_text = STATUS_LABELS.get(model.get("status"), "Chưa nạp")
         if model.get("is_active"):
-            status_text += " (Active)"
+            status_text += " · đang dùng"
         rows.append(
             "<tr>"
             f"<td><code>{escape(model['model_name'])}</code></td>"
@@ -58,7 +61,7 @@ def render_ai_models():
     s = st.session_state
     title, action = st.columns([3, 1], vertical_alignment="center")
     title.title("Quản lý AI")
-    title.caption("Chọn model, pre-warm lên bộ nhớ và quản lý trạng thái các model AI.")
+    title.caption("Chọn model, nạp lên bộ nhớ và quản lý trạng thái các model AI.")
     with action.container(horizontal=True, horizontal_alignment="right"):
         st.button("Làm mới", key="ai_refresh_btn", icon=":material/refresh:")
 
@@ -78,7 +81,7 @@ def render_ai_models():
     active = next((model for model in models if model.get("is_active")), None)
 
     with st.container(border=True, key="ai_model_control"):
-        st.subheader("Chọn & pre-warm model")
+        st.subheader("Chọn & nạp model")
         if not models:
             st.info("Chưa có model nào được train. Hãy chạy CLI training trong service AI trước.")
             return
@@ -99,16 +102,16 @@ def render_ai_models():
 
         with st.container(horizontal=True):
             prewarm_clicked = st.button(
-                "Pre-warm",
+                "Nạp model",
                 key="ai_prewarm_btn",
                 type="primary",
                 icon=":material/bolt:",
             )
             unload_clicked = st.button(
-                "Sleep",
+                "Gỡ khỏi bộ nhớ",
                 key="ai_unload_btn",
-                icon=":material/bedtime:",
-                disabled=selected.get("status") != "pre-warm",
+                icon=":material/eject:",
+                disabled=selected.get("status") != "loaded",
             )
 
         if prewarm_clicked:
@@ -126,7 +129,7 @@ def render_ai_models():
                 st.rerun()
             s.pop("fb_ai_models_loaded", None)
             s.ai_notice = (
-                f"Đã pre-warm và kích hoạt model `{info['model_name']}` "
+                f"Đã nạp và chọn model `{info['model_name']}` "
                 f"({info.get('device') or 'cpu'})."
             )
             st.rerun()
@@ -141,7 +144,7 @@ def render_ai_models():
                 st.rerun()
             s.pop("fb_ai_models_loaded", None)
             s.ai_notice = (
-                f"Đã gỡ model `{info['model_name']}` khỏi bộ nhớ (trạng thái sleep)."
+                f"Đã gỡ model `{info['model_name']}` khỏi bộ nhớ (trạng thái chưa nạp)."
             )
             st.rerun()
 

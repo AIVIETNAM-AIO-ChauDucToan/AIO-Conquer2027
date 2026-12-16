@@ -11,7 +11,7 @@
 - `src/ai/augmentation.py` performs in-place Vietnamese–English code-switching augmentation on training rows (combining curated rules with `notebooks/data/aug_verifier_raw.jsonl`) and prevents leakage into evaluation splits.
 - `src/ai/models.py` registers `scikit-learn` pipelines (`tfidf_linear_svc`, `bow_linear_svc`, `tfidf_logreg`, `bow_logreg`, `tfidf_naive_bayes`, `bow_naive_bayes`, `tfidf_random_forest`, `lsa_logreg`, `lsa_linear_svc`, `tfidf_ridge`, `wc_ridge`, `tfidf_rbf_svc`, `bow_rbf_svc`, `ensemble_soft`) and PyTorch `textcnn` (`src/ai/textcnn.py`).
 - `src/ai/training.py` trains 4 artifacts per model bundle (`uit_vsfc` and `augmented` x `sentiment` and `topic`) in parallel via `joblib.Parallel` (`.joblib` for sklearn, `.pt` via `torch.save`/`torch.load` for `textcnn`), with optional 5-fold `StratifiedGroupKFold` CV (`--run-cv`).
-- `src/ai/manager.py` manages `sleep` / `pre-warm` lifecycle, GPU detection with CPU + RAM fallback, and inference with per-review keyword extraction.
+- `src/ai/manager.py` manages `unloaded` / `loaded` lifecycle, GPU detection with CPU + RAM fallback, and inference with per-review keyword extraction.
 - `src/ai/api.py` exposes FastAPI `/v1/` endpoints (`GET /v1/models`, `GET /v1/models/{model_name}`, `POST /v1/prewarm`, `DELETE /v1/models/{model_name}`, `POST /v1/predict`, `POST /v1/predict/batch`).
 
 # Setup & Usage
@@ -56,6 +56,7 @@ python -m ai.training --models tfidf_linear_svc tfidf_logreg
 Useful options:
 - Run 5-fold cross-validation before final training: `python -m ai.training --models tfidf_linear_svc tfidf_logreg --run-cv`
 - Train PyTorch `textcnn` (`.pt` files): `python -m ai.training --models textcnn`
+- Train only the six notebook combinations (BoW/TF-IDF x Naive Bayes/Linear SVC/Random Forest, no keyword baseline): `python -m ai.training --notebook-models`
 - Train all registered models: `python -m ai.training`
 
 Trained bundles are persisted in the `ai_artifacts` Docker volume (`/app/ai/artifacts`), and `notebooks/data` (`aug_verifier_raw.jsonl`, `pilot_50.csv`) is mounted read-only at `/app/notebooks/data`. The running `ai` API discovers new bundles immediately without restarting the container:

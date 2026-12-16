@@ -2,7 +2,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-ModelStatus = Literal["sleep", "pre-warm"]
+ModelStatus = Literal["unloaded", "loaded"]
 DatasetVariant = Literal["augmented", "uit_vsfc"]
 TaskName = Literal["sentiment", "topic"]
 SentimentLabel = Literal["negative", "neutral", "positive"]

@@ -18,6 +18,7 @@ from pathlib import Path
 import joblib
 import pandas as pd
 import underthesea
+from lemminflect import getLemma
 
 
 STRETCHED_LETTERS = re.compile(r"([^\W\d_])\1{2,}")  # chữ cái lặp >= 3 lần
@@ -90,56 +91,30 @@ def pre_teencode_clean(sentence):
 TOKEN_EXTRACT_RE = re.compile(r"[^\W_]+(?:[_'-][^\W_]+)*|[!?]+", re.UNICODE)
 
 
-# Chỉ đổi các từ số nhiều đã kiểm tra; thêm từ mới vào đây.
-# Quy tắc "bỏ -s cuối" trước đây làm hỏng từ số ít như syllabus, virus, famous.
-ENGLISH_PLURALS = {
-    "activities": "activity",
-    "answers": "answer",
-    "assignments": "assignment",
-    "books": "book",
-    "classes": "class",
-    "courses": "course",
-    "deadlines": "deadline",
-    "documents": "document",
-    "exams": "exam",
-    "examples": "example",
-    "exercises": "exercise",
-    "grades": "grade",
-    "groups": "group",
-    "labs": "lab",
-    "lectures": "lecture",
-    "lecturers": "lecturer",
-    "lessons": "lesson",
-    "mentors": "mentor",
-    "outcomes": "outcome",
-    "papers": "paper",
-    "presentations": "presentation",
-    "projects": "project",
-    "questions": "question",
-    "quizzes": "quiz",
-    "reports": "report",
-    "scores": "score",
-    "seminars": "seminar",
-    "skills": "skill",
-    "slides": "slide",
-    "students": "student",
-    "studies": "study",
-    "tasks": "task",
-    "teachers": "teacher",
-    "tests": "test",
-    "topics": "topic",
-    "videos": "video",
-}
-
-
 def turn_english_plural_to_singular(word):
     """
-    Mô tả: Đưa từ tiếng Anh số nhiều về số ít theo danh sách ENGLISH_PLURALS; từ không có trong
-        danh sách giữ nguyên.
+    Mô tả: Đưa danh từ tiếng Anh số nhiều về số ít bằng lemminflect (tra từ điển, không đoán từ lạ).
+        Chỉ xét từ ASCII dài hơn 3 ký tự, kết thúc bằng "s", và chỉ nhận kết quả có trong từ điển,
+        để không làm hỏng từ số ít (syllabus, virus), tên riêng (ielts, dbms) và từ tiếng Việt không dấu (ra, em, ai).
     Input: word (str).
     Output: str.
     """
-    return ENGLISH_PLURALS.get(word, word)
+    if len(word) <= 3 or not word.isascii() or not word.isalpha() or not word.endswith("s"):
+        return word
+    if getLemma(word, upos="AUX", lemmatize_oov=False):
+        return word  # does, has, was, is
+    lemmas = getLemma(word, upos="NOUN", lemmatize_oov=False)
+    if not lemmas:
+        # not in the dictionary (labs): accept "word minus s" only if that is a known noun, so names stay (ielts, dbms)
+        base = word[:-1]
+        lemmas = getLemma(base, upos="NOUN", lemmatize_oov=False)[:1] and (base,)
+    if not lemmas:
+        return word
+    lemma = lemmas[0]
+    drops_plural_ending = word.startswith(lemma) and len(word) - len(lemma) <= 3
+    if lemma != word and (drops_plural_ending or word == lemma[:-1] + "ies"):
+        return lemma
+    return word
 
 
 DOMAIN_EXCEPTIONS = {
@@ -161,7 +136,7 @@ ALLOWED_EN_COMPOUNDS = {"case_study", "machine_learning", "office_hour", "self_s
 def tokenize_underthesea(sentence):
     """
     Mô tả: Tách từ bằng Underthesea, giữ !/?, tách cặp từ tiếng Anh bị ghép nhầm,
-        đưa từ tiếng Anh về số ít (ENGLISH_PLURALS) và áp dụng ngoại lệ chuyên ngành (DOMAIN_EXCEPTIONS).
+        đưa từ tiếng Anh về số ít (lemminflect) và áp dụng ngoại lệ chuyên ngành (DOMAIN_EXCEPTIONS).
     Input: sentence (str): câu đã làm sạch.
     Output: list[str], các token.
     """

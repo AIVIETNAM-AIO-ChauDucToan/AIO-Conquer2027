@@ -202,16 +202,17 @@ def test_pilot_keeps_new_sentences_once():
 
 @pytest.mark.parametrize(
     "word",
-    ["this", "campus", "analysis", "always", "does", "news", "series", "status", "focus", "lens", "physics", "windows", "virus", "thanks"],
+    ["this", "campus", "analysis", "always", "does", "news", "series", "status", "focus", "lens", "physics", "syllabus", "virus", "thanks", "ielts", "dbms", "ra", "em", "ai"],
 )
-def test_singular_leaves_unlisted_words_alone(word):
+def test_singular_leaves_singular_words_names_and_vietnamese_alone(word):
     assert to_singular(word) == word
 
 
 @pytest.mark.parametrize(
     "plural, singular",
     [("classes", "class"), ("quizzes", "quiz"), ("activities", "activity"),
-     ("courses", "course"), ("exercises", "exercise"), ("slides", "slide")],
+     ("courses", "course"), ("exercises", "exercise"), ("slides", "slide"),
+     ("deadlines", "deadline"), ("students", "student"), ("windows", "window")],
 )
 def test_singular_known_plurals(plural, singular):
     assert to_singular(plural) == singular
