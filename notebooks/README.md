@@ -1,6 +1,6 @@
 # Structure
 
-This directory holds experiments and model exploration. Reusable NumPy model code belongs in [`ai/`](../ai/README.md).
+This directory holds experiments and model exploration. Reusable preprocessing and model code belongs in [`ai/`](../ai/README.md).
 
 | Path | Purpose |
 | --- | --- |

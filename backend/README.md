@@ -228,11 +228,12 @@ for the PostgreSQL role.
 ## Demo feedback seed
 
 `just run` seeds feedback after database migrations and before starting the app.
-Run `just seed` to run the database steps on their own. For manual configuration,
-set `DEMO_MEMBER_PASSWORD` to a private value of 8 to 256 characters before
-creating demo accounts in a fresh database.
+If `dataset/raw_split` has no `test.csv`, it first downloads the UIT-VSFC test
+split and uses that. Run `just seed` to run the database steps on their own, with a
+CSV you supply. For manual configuration, set `DEMO_MEMBER_PASSWORD` to a private
+value of 8 to 256 characters before creating demo accounts in a fresh database.
 
-The command reads from `dataset/raw_split` by default. Set `DEMO_DATASET_DIR` in
+`just seed` reads from `dataset/raw_split` by default. Set `DEMO_DATASET_DIR` in
 `.env` to use another directory. To override either location for one run, pass the
 directory as an argument.
 
@@ -248,8 +249,9 @@ uv run --locked alembic upgrade head
 uv run --locked python -m backend.seed_demo /absolute/path/to/dataset/raw_split
 ```
 
-The seed reads `train.csv`, `validation.csv`, and `test.csv` from that directory
-and assigns the 16,004 historical reviews to the configured default user. Keep the
+The seed reads `test.csv` from that directory, with the columns `id`, `source`,
+`origin`, `text_raw`, `sentiment`, `topic`, `sentiment_label` and `topic_label`.
+It assigns the 3,166 historical reviews to the configured default user. Keep the
 same `DEFAULT_USER_EMAIL` and `DEFAULT_USER_USERNAME` for migration and seed.
 The seed also creates five users with `DEMO_MEMBER_PASSWORD`.
 

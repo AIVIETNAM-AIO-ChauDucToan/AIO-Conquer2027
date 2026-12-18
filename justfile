@@ -13,9 +13,18 @@ setup:
 
 # Build and start the demo in Docker. Open http://127.0.0.1:4173 after startup.
 run: _local-env
-    @docker compose --profile seed build
-    @docker compose run --rm seed
-    @exec docker compose up --attach api --attach ui
+    #!/bin/sh
+    set -eu
+    docker compose --profile seed build
+    # Train missing models and download the test split; later runs reuse both.
+    docker compose run --rm --no-deps -e AI_DEFAULT_MODEL="${AI_DEFAULT_MODEL:-}" ai python -m ai.prepare_demo
+    # A supplied test.csv wins over the downloaded one.
+    if [ -f "${DEMO_DATASET_DIR:-./dataset/raw_split}/test.csv" ]; then
+        docker compose run --rm seed
+    else
+        docker compose run --rm seed python -m backend.seed_demo /ai-data/seed
+    fi
+    exec docker compose up --attach api --attach ui
 
 _local-env:
     #!/bin/sh

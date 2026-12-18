@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: ai
+            command: pytest
+          - project: notebooks
+            command: pytest
+          - project: app
+            command: python -m unittest discover -s tests
+          - project: backend
+            command: pytest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: aio
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: aio_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U aio -d aio_test"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://aio:ci-only-password@127.0.0.1:5432/aio_test
+    steps:
+      - uses: actions/checkout@v4
+      - id: uv
+        run: echo "version=$(cat .uv-version)" >> "$GITHUB_OUTPUT"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: ${{ steps.uv.outputs.version }}
+      - run: uv run --locked --directory ${{ matrix.project }} ${{ matrix.command }}
+      - if: matrix.project == 'backend'
+        run: |
+          uv run --locked --directory backend ruff check src tests alembic
+          uv run --locked --directory backend ruff format --check src tests alembic

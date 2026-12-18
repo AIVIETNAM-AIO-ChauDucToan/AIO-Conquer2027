@@ -2,19 +2,19 @@
 
 ## Project Structure & Module Organization
 
-The intended flow is Streamlit UI (`app/`) → FastAPI (`backend/`) → NumPy model (`ai/`). Each Python module has source under `src/<module>/`, a `pyproject.toml`, and a `uv.lock`. The dashboard lives in `app/src/app/streamlit_app.py`; API routes live in `backend/src/backend/routers/`. `db/init.sql` is reserved for PostgreSQL, and `notebooks/` is for experiments.
+The flow is Streamlit UI (`app/`) → FastAPI (`backend/`) → AI service (`ai/`, scikit-learn and PyTorch), with PostgreSQL storage. Each Python module has source under `src/<module>/`, a `pyproject.toml`, and a `uv.lock`. The dashboard lives in `app/src/app/streamlit_app.py`; API routes live in `backend/src/backend/routers/`. The schema is managed by Alembic in `backend/alembic/` (`db/init.sql` is a legacy reference), and `notebooks/` is for experiments.
 
 ## Build, Test, and Development Commands
 
-Run `just setup` from the repository root to install the pinned Python runtime and locked dependencies. Use `just ui` for Streamlit at `127.0.0.1:4173` or `just api` for FastAPI at `127.0.0.1:8000`. On Windows, run these commands inside WSL.
+Run `just setup` from the repository root to install the pinned Python runtime and locked dependencies. Use `just ui` for Streamlit at `127.0.0.1:4173` or `just api` for FastAPI at `127.0.0.1:8000`, or `just run` for the whole stack in Docker. On Windows, run these commands inside WSL.
 
 ## Coding Style & Naming Conventions
 
-Use four-space indentation and `snake_case` for Python functions and modules; use FastAPI `APIRouter` for endpoints. Keep presentation in `app/`, service logic in `backend/`, and NumPy algorithms in `ai/`. Match nearby JavaScript and CSS style. No formatter or linter is configured.
+Use four-space indentation and `snake_case` for Python functions and modules; use FastAPI `APIRouter` for endpoints. Keep presentation in `app/`, service logic in `backend/`, and preprocessing and models in `ai/`. Match nearby JavaScript and CSS style. No formatter or linter is configured.
 
 ## Testing Guidelines
 
-There is no committed test suite, runner configuration, or coverage target. Add focused tests under the affected module's `tests/test_*.py` when introducing behavior, with test dependencies in its `pyproject.toml`. Until a runner exists, check `/health` for API changes and exercise affected Streamlit controls for UI changes.
+Tests live in each module's `tests/` directory. Run `just test` (backend, needs `TEST_DATABASE_URL`), `just test-ui`, and `uv run --locked pytest` inside `ai/` and `notebooks/`. CI runs the same suites on pull requests. Add focused tests when introducing behavior.
 
 ## Commit & Pull Request Guidelines
 
@@ -22,4 +22,4 @@ Follow `RULES.md`: use `type(scope): verb phrase`, such as `feat(app): add feedb
 
 ## Configuration & Secrets
 
-Do not commit credentials, `.env` files, or virtual environments. PostgreSQL logging and model inference are not yet wired into the dashboard or API.
+Do not commit credentials, `.env` files, or virtual environments. The demo passwords in `README.md` are for local and demo use only.

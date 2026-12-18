@@ -59,7 +59,7 @@ class StubAi:
                 200,
                 json={
                     "model_name": MODEL,
-                    "status": "pre-warm",
+                    "status": "loaded",
                     "variants": [VARIANT],
                     "tasks": ["sentiment", "topic"],
                 },

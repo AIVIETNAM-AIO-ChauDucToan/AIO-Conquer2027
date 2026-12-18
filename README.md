@@ -1,62 +1,108 @@
-# Structure
+# Student Feedback Analyser
 
-AIO-Conquer2027 is a demo project for a model built from scratch with NumPy. The planned flow is Streamlit → FastAPI → NumPy model, with FastAPI writing logs to PostgreSQL.
+Phân loại phản hồi của học viên (tiếng Việt, có xen tiếng Anh) theo **cảm xúc** và **chủ đề**, rồi tổng hợp lên dashboard để đội vận hành AIO biết nên đọc và xử lý ý kiến nào trước. Đồ án của nhóm **Bá Khí 2027**, AIO Conquer 2027.
 
-| Directory | Purpose |
+**Bản demo:** <https://aio2027.quihuynh.com/>
+
+| Vai trò | Email | Mật khẩu |
+| --- | --- | --- |
+| Quản trị viên | `admin@example.com` | `admin1234` |
+| Học viên | `user@example.com` | `user1234` |
+
+![Dashboard](docs/images/dashboard.png)
+
+## Bài toán
+
+| | |
 | --- | --- |
-| [`app/`](app/README.md) | Streamlit demo and HTTP client |
-| [`backend/`](backend/README.md) | FastAPI service and routes |
-| [`ai/`](ai/README.md) | NumPy model package |
-| [`db/`](db/README.md) | PostgreSQL schema |
-| [`notebooks/`](notebooks/README.md) | Experiments and exploration |
+| Người dùng | Đội vận hành khóa học (quản trị viên) và học viên gửi phản hồi |
+| Input | Một câu phản hồi, hoặc file CSV nhiều phản hồi |
+| Output | Cảm xúc (`negative`, `neutral`, `positive`), chủ đề (`lecturer`, `curriculum`, `facility`, `others`), điểm tin cậy và từ khóa |
+| Dữ liệu huấn luyện | [UIT-VSFC](https://huggingface.co/datasets/uitnlp/vietnamese_students_feedback), khoảng 16.000 câu do người gán nhãn |
 
-# Setup
+## Kết quả
 
-Install [just](https://just.systems/man/en/packages.html) once. On macOS with Homebrew, run `brew install just`. On Linux, use the install instructions for your distribution. On Windows, use [Ubuntu in WSL](https://learn.microsoft.com/windows/wsl/install) and install the Linux version of `just` inside Ubuntu. Run the commands below in that same terminal.
+Macro-F1 trên tập test UIT-VSFC (3.166 câu), lấy từ [`notebooks/pipeline.ipynb`](notebooks/pipeline.ipynb):
 
-Start Docker and put the approved `train.csv`, `validation.csv`, and `test.csv`
-in `dataset/raw_split`. The CSVs are supplied separately from the repository.
-For another location, set `DEMO_DATASET_DIR` to the absolute path in your
-shell or your local `.env`.
+| Model | Cảm xúc | Chủ đề |
+| --- | --- | --- |
+| Bag-of-Words + Linear SVC | **0.754** | **0.746** |
+| Baseline từ khóa (chọn bằng chi-square) | 0.648 | 0.597 |
 
-Run `just run` from the project folder. The command builds the Docker images,
-starts PostgreSQL, applies migrations, loads the historical feedback, and starts
-FastAPI and Streamlit, each in its own container. Open
-<http://127.0.0.1:4173/> for the dashboard or <http://127.0.0.1:8000/docs>
-for the API docs. Keep the terminal open and press Ctrl+C to stop the containers.
-Set `API_PORT` or `UI_PORT` in `.env` to publish them on other ports. For
-hot-reload development without containers, use `just api` and `just ui`.
+Lưu ý khi đọc kết quả:
 
-The first run needs OpenSSL and an internet connection. If `.env` is absent,
-`just run` creates it with private database and demo member passwords. Sign in as
-`admin@example.com` with `admin1234`, or `user@example.com` with `user1234`.
-Share [`.env.example`](.env.example)
-for configuration. See the [database setup guide](db/README.md#setup) for manual
-configuration.
+- Lớp `neutral` (F1 0.430) và `others` (F1 0.469) còn yếu.
+- Dữ liệu huấn luyện là phản hồi của sinh viên đại học, chưa được đo trên phản hồi thật của AIO.
+- Dịch vụ `ai` bọc Linear SVC trong `CalibratedClassifierCV` để có xác suất, nên dự đoán của app có thể lệch nhẹ so với số trong notebook.
+- App chưa tự học lại từ nhãn do quản trị viên sửa.
 
-| Command | When to use it |
+## Kiến trúc
+
+Streamlit (`app/`) → FastAPI (`backend/`) → dịch vụ AI (`ai/`), dữ liệu lưu trong PostgreSQL. Model dùng scikit-learn, kèm một TextCNN viết bằng PyTorch.
+
+| Thư mục | Nội dung |
 | --- | --- |
-| `just` | List available commands |
-| `just setup` | Set up a new checkout or install dependency changes after pulling |
-| `just run` | Build and start PostgreSQL, migrations, the feedback seed, FastAPI, and Streamlit in Docker |
-| `just ui` | Start the Streamlit dashboard only |
-| `just api` | Start FastAPI only |
-| `just db` / `just db-down` | Start local PostgreSQL, or stop all Docker services |
-| `just migrate` / `just migrate-status` | Apply pending Alembic migrations or check the current revision |
-| `just seed` | Start PostgreSQL, apply migrations, and [load historical feedback](backend/README.md#demo-feedback-seed) |
-| `just test` / `just lint` / `just format` | Run backend tests, lint checks, or formatting |
-| `just test-ui` | Run the Streamlit test suite, or use `just test-ui -p 'test_login.py'` for login tests only |
+| [`app/`](app/README.md) | Dashboard Streamlit |
+| [`backend/`](backend/README.md) | API, đăng nhập, lưu phản hồi |
+| [`ai/`](ai/README.md) | Tiền xử lý, huấn luyện và dự đoán |
+| [`db/`](db/README.md) | Schema PostgreSQL |
+| [`notebooks/`](notebooks/README.md) | Thí nghiệm, so sánh model, đánh giá |
 
-Recipes load the root `.env` automatically; existing shell variables take precedence. Setup uses the uv version in `.uv-version` (downloading uv into `.tools/uv/` if needed), and each module pins Python in `.python-version` and its dependencies in `uv.lock`. See the [migration instructions](backend/README.md#database-migrations) before rolling back with `just migrate-down`.
+## Chạy trên máy của bạn
 
-# Rules
+Cần [Docker](https://docs.docker.com/get-docker/) đang chạy, [just](https://just.systems/man/en/packages.html), OpenSSL và kết nối internet. Trên Windows, chạy các lệnh trong [WSL](https://learn.microsoft.com/windows/wsl/install).
 
-See [RULES.md](RULES.md) for commit message conventions and the review process. Changes reach `main` through a pull request approved by another contributor or a repository maintainer.
+```sh
+git clone https://github.com/AIVIETNAM-AIO-ChauDucToan/AIO-Conquer2027.git
+cd AIO-Conquer2027
+just run
+```
 
-# Acknowledgements
+Không cần chuẩn bị dữ liệu hay model. Lần chạy đầu, lệnh này:
 
-Thanks to AIO-ChauDucToan and to all project authors, contributors, and reviewers for their work on AIO-Conquer2027.
+1. Build các image Docker.
+2. Tải UIT-VSFC từ Hugging Face và train `tfidf_linear_svc`, `bow_linear_svc`.
+3. Tạo database, nạp tập test vào dashboard và phân tích sẵn.
+4. Khởi động API và giao diện.
 
-# License
+Lần đầu mất nhiều thời gian vì phải tải thư viện. Các lần sau dùng lại image, model và dữ liệu đã có.
 
-This project is licensed under the GNU Affero General Public License version 3 (AGPLv3). See [LICENSE](LICENSE) for the full text.
+Mở <http://127.0.0.1:4173/> để dùng dashboard, <http://127.0.0.1:8000/docs> để xem API. Nhấn Ctrl+C để dừng. Đổi cổng bằng `API_PORT`, `UI_PORT`, `AI_PORT`, `DB_PORT` trong `.env` (xem [`.env.example`](.env.example)).
+
+Tài khoản demo ở trên chỉ dành cho thử nghiệm. Đổi mật khẩu trước khi triển khai thật.
+
+### Tùy chọn
+
+- **Dùng CSV riêng:** đặt `test.csv` vào `dataset/raw_split` hoặc trỏ `DEMO_DATASET_DIR` tới thư mục chứa nó. Định dạng xem [hướng dẫn seed](backend/README.md#demo-feedback-seed).
+- **Train thêm model:** xem [`ai/README.md`](ai/README.md).
+- **Chạy lại thí nghiệm:** xem [`notebooks/README.md`](notebooks/README.md).
+
+## Phát triển
+
+| Lệnh | Công dụng |
+| --- | --- |
+| `just` | Liệt kê các lệnh |
+| `just setup` | Cài dependency đã khóa phiên bản |
+| `just run` | Build và chạy toàn bộ hệ thống bằng Docker |
+| `just ui` / `just api` | Chạy riêng giao diện hoặc API |
+| `just db` / `just db-down` | Bật PostgreSQL, hoặc tắt các service Docker |
+| `just migrate` / `just migrate-status` | Áp dụng hoặc kiểm tra migration |
+| `just seed` | Nạp phản hồi mẫu |
+| `just test` / `just test-ui` | Test backend (cần `TEST_DATABASE_URL`) và giao diện |
+| `just lint` / `just format` | Kiểm tra hoặc định dạng code backend |
+
+Phiên bản uv nằm trong `.uv-version`, Python trong `.python-version` và dependency trong `uv.lock` của từng module.
+
+## Nhóm Bá Khí 2027
+
+- Huỳnh Lê Diễm Quí
+- Hồ Việt Bảo Long
+- Châu Đức Toàn
+- Trương Thành Long
+- Hồ Đinh Gia Bảo
+
+Quy ước commit và review xem [RULES.md](RULES.md). Mọi thay đổi vào `main` đều qua pull request được thành viên khác duyệt.
+
+## License
+
+GNU Affero General Public License v3 (AGPLv3), xem [LICENSE](LICENSE).

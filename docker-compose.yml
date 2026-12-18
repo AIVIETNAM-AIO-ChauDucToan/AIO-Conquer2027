@@ -40,6 +40,8 @@ services:
     command: ["python", "-m", "backend.seed_demo", "/data"]
     volumes:
       - "${DEMO_DATASET_DIR:-./dataset/raw_split}:/data:ro"
+      # The test split that ai.prepare_demo downloads, used when /data has no test.csv.
+      - ai_data:/ai-data:ro
     depends_on:
       migrate:
         condition: service_completed_successfully
